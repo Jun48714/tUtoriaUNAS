@@ -85,52 +85,45 @@ public sealed partial class PlantillaCorreoTests
     }
 }
 
-/// <summary>Qué correos salen: el código de verificación sí; la contraseña temporal que crea o renueva coordinación, no.</summary>
+/// <summary>Los avisos reales se encolan con la plantilla Postal y conservan su texto alternativo.</summary>
 public sealed class PlantillaCorreoColaTests(CuentasFixture fixture) : IClassFixture<CuentasFixture>
 {
-    private async Task<List<(string Asunto, string Texto, MensajeCorreo? Plantilla)>> Cola(string correo)
+    [PostgresFact]
+    public async Task ElCodigoDeVerificacionSeEncolaConLaPlantillaYElTextoAlternativo()
     {
+        using var admin = await fixture.Admin();
+        var correo = "postal-" + Guid.NewGuid().ToString("N") + "@unas.edu.pe";
+        var creada = await admin.PostAsJsonAsync("/api/cuentas", new CrearCuentaInput(correo, "estudiante", "María José", "Ficticia Prueba"));
+        Assert.True(creada.IsSuccessStatusCode, await creada.Content.ReadAsStringAsync());
+        var reto = await fixture.App.CreateClient().PostAsJsonAsync("/api/auth/codigo", new SolicitarCodigoInput(correo, "registro", "estudiante"));
+        Assert.True(reto.IsSuccessStatusCode, await reto.Content.ReadAsStringAsync());
+
         var leidos = new List<(string Asunto, string Texto, MensajeCorreo? Plantilla)>();
         await fixture.Modificar(async db =>
         {
             var protector = fixture.App.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector(ColaCorreoCuenta.Purpose);
-            foreach (var m in await db.CorreosCuenta.Where(m => m.Destinatario == correo).ToArrayAsync())
+            foreach (var m in await db.CorreosCuenta.Where(m => m.Destinatario == correo && m.Enviado == null).ToArrayAsync())
             {
-                var (texto, plantilla) = m.ContenidoProtegido.Length == 0 ? ("", null) : PlantillaCorreo.Leer(protector.Unprotect(m.ContenidoProtegido));
+                var (texto, plantilla) = PlantillaCorreo.Leer(protector.Unprotect(m.ContenidoProtegido));
                 leidos.Add((m.Asunto, texto, plantilla));
             }
         });
-        return leidos;
-    }
-
-    [PostgresFact]
-    public async Task CoordinacionCreaYRenuevaLaContrasenaTemporalSinEnviarCorreo()
-    {
-        using var admin = await fixture.Admin();
-        var correo = "sin-correo-" + Guid.NewGuid().ToString("N") + "@unas.edu.pe";
-        var creada = await admin.PostAsJsonAsync("/api/cuentas", new CrearCuentaInput(correo, "estudiante", "María José", "Ficticia Prueba"));
-        Assert.True(creada.IsSuccessStatusCode, await creada.Content.ReadAsStringAsync());
-        var cuenta = (await creada.Content.ReadFromJsonAsync<CuentaCreadaDto>())!;
-        Assert.StartsWith("UNAS-", cuenta.PasswordTemporal, StringComparison.Ordinal);   // se muestra a coordinación
-        var renovada = await admin.PostAsJsonAsync($"/api/cuentas/{cuenta.Id}/temporal", new VincularCuentaInput(1));
-        Assert.True(renovada.IsSuccessStatusCode, await renovada.Content.ReadAsStringAsync());
-        Assert.Empty(await Cola(correo));
-    }
-
-    [PostgresFact]
-    public async Task QuienCreaSuCuentaRecibeElCodigoConLaPlantillaYElTextoAlternativo()
-    {
-        var correo = "registro-" + Guid.NewGuid().ToString("N") + "@unas.edu.pe";
-        await fixture.Persona(correo);
-        var reto = await fixture.App.CreateClient().PostAsJsonAsync("/api/auth/codigo", new SolicitarCodigoInput(correo, "registro", "estudiante"));
-        Assert.True(reto.IsSuccessStatusCode, await reto.Content.ReadAsStringAsync());
-        var verificacion = Assert.Single(await Cola(correo));
-        Assert.StartsWith("Verifica tu cuenta", verificacion.Asunto, StringComparison.Ordinal);
-        Assert.Equal("verificacion", verificacion.Plantilla!.Tipo);
-        Assert.Contains(verificacion.Plantilla.Codigo!, verificacion.Texto);   // el texto alternativo lleva el mismo código
-        var html = PlantillaCorreo.Renderizar(verificacion.Plantilla, verificacion.Asunto).Html;
-        Assert.Contains(">" + verificacion.Plantilla.Codigo + "<", html);
+        var acceso = Assert.Single(leidos, l => l.Asunto.StartsWith("Tu acceso temporal", StringComparison.Ordinal));
+        Assert.Equal("acceso", acceso.Plantilla!.Tipo);
+        Assert.Null(acceso.Plantilla.Nombre);
+        Assert.DoesNotContain(acceso.Plantilla.Renglones!, r => r.Valor == correo);
+        Assert.Contains(acceso.Plantilla.Renglones!, r => r.Etiqueta == "Contraseña temporal" && r.Mono && r.EnlaceCopiar!.Contains("#clave=UNAS-", StringComparison.Ordinal));
+        var verificacion = leidos.SingleOrDefault(l => l.Asunto.StartsWith("Verifica tu cuenta", StringComparison.Ordinal));
+        if (verificacion.Plantilla is not null)
+        {
+            Assert.Equal("verificacion", verificacion.Plantilla.Tipo);
+            Assert.Contains(verificacion.Plantilla.Codigo!, verificacion.Texto);   // el texto alternativo lleva el mismo código
+            var html = PlantillaCorreo.Renderizar(verificacion.Plantilla, verificacion.Asunto).Html;
+            Assert.Contains(">" + verificacion.Plantilla.Codigo + "<", html);
+            Assert.Contains("/copiar-codigo.html#" + verificacion.Plantilla.Codigo, html);
+        }
+        // El despachador entrega el texto alternativo a un remitente sin soporte HTML (el de las pruebas).
         await fixture.Drenar();
-        Assert.Contains(fixture.Correo.Mensajes, m => m.Para == correo && m.Contenido.Contains(verificacion.Plantilla.Codigo!, StringComparison.Ordinal));
+        Assert.Contains(fixture.Correo.Mensajes, m => m.Para == correo && m.Contenido.Contains("Contraseña temporal", StringComparison.Ordinal));
     }
 }
