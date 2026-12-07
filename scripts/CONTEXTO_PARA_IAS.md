@@ -726,6 +726,7 @@ Pedido del usuario: reducir el acoplamiento a clases concretas y la densidad del
 - Verificado en un contenedor SDK 10 con un PostgreSQL 17 desechable (la base de producción no se tocó):
   **177/177 pruebas, repetidas tras cada etapa** (169 previas, 72 de ellas con PostgreSQL, + 8 nuevas: servicios y contexto falsos, y el esqueleto de los workers, estable en 10 repeticiones con CPU saturada). Contenedor
   desechable eliminado. No se desplegó nada: `/opt/tutoria-unas` y sus contenedores siguen con la versión anterior.
+  *Corrección (7/12/2026):* sí se desplegó; la API de producción se construyó el 4/12 18:17 con este código.
 
 ## 28. Tipografía igual al Facturador Pro (7 de diciembre de 2026, sin commit, desplegado)
 
@@ -785,3 +786,18 @@ estaba descuadrada, y el texto de todo el sistema debía crecer un poco.
   en una línea quedan a la derecha; si bajan, empiezan en el borde izquierdo) y se redujeron márgenes: separación 14 → 12 px,
   relleno de botones 16 → 14 px, relleno derecho de los select 32 → 30 px. Con el botón «Padrón» cabe en una fila a
   1600 y 1920 px; desde 1366 px los botones bajan alineados a la izquierda. Imagen previa: `tutoria-unas-web:rollback-2026-12-07-d`.
+
+## 30. Subida a GitHub y despliegue del backend (7 de diciembre de 2026)
+
+- Pedido del usuario: subir todo a `main`. Commits `af56df8` (refactor del backend, sección 27) y `126ff09`
+  (tipografía, tamaño y filtros, secciones 28–29), subidos a `origin/main`; árbol limpio. Antes: revisión de datos
+  personales y secretos (solo aparece la cuenta de demostración, ya presente desde el primer commit), backend
+  177/177 con PostgreSQL 17 desechable (la base debe terminar en `_tests`) y frontend 333/333.
+- Despliegue del backend (autorizado): el código de `/opt/tutoria-unas/backend` ya era igual a `main` y la API
+  en marcha ya incluía el refactor, pero se reconstruyó sin caché para garantizarlo. Respaldos en
+  `/home/opc/respaldos-tutoria/2026-12-07-backend/` (`tutoria_unas.dump`, 35 tablas; `opt-backend.tgz`) e imagen
+  `tutoria-unas-api:rollback-2026-12-07`. `docker compose build --no-cache api` y `up -d migrate api`: migrate
+  salió con 0, API healthy, «API precalentada en 1884 ms», `/healthz` 200, `/api/tutoria/estado` sin sesión 401,
+  login con datos falsos 401 sin excepciones; el Facturador sigue respondiendo 200.
+- Para el dump usar las variables del contenedor: `docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"'`.
+
