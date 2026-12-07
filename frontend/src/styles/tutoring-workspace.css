@@ -165,7 +165,7 @@
 .tutoring-code {
   flex-shrink: 0;
   color: var(--green);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 600;
 }
@@ -387,7 +387,7 @@
   font-size: 0.65rem;
 }
 .tutoring-steps button > span:first-child {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
 }
 .tutoring-steps button[aria-current] {
   color: var(--green);

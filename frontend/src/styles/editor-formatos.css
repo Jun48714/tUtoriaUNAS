@@ -17,13 +17,13 @@
 }
 .fe-status {
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 0.6667rem;
   color: #52635b;
   margin-bottom: 8px;
 }
 .fe-status .btn {
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 .fe-actions {
   width: 100%;
@@ -31,7 +31,7 @@
 }
 .fe-actions > span {
   margin-right: auto;
-  font-size: 12px;
+  font-size: 0.6667rem;
   color: #52635b;
 }
 .fe-content {
@@ -72,12 +72,12 @@
   outline-offset: 3px;
 }
 .fe-form-title {
-  font-size: 21px;
+  font-size: 1.1667rem;
   font-weight: 750;
   padding: 6px 0;
 }
 .fe-form-description {
-  font-size: 13px;
+  font-size: 0.7222rem;
   color: #52635b;
   padding: 4px 0;
   resize: none;
@@ -96,7 +96,7 @@
 .fe-metadata summary,
 .fe-more summary {
   color: #52635b;
-  font-size: 12px;
+  font-size: 0.6667rem;
   cursor: pointer;
   padding: 8px 0;
 }
@@ -111,7 +111,7 @@
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 0.6667rem;
   font-weight: 600;
 }
 .fe-field .input,
@@ -142,7 +142,7 @@
 }
 .fe-question-navigation > span {
   color: #52635b;
-  font-size: 12px;
+  font-size: 0.6667rem;
   white-space: nowrap;
 }
 .fe-step-buttons {
@@ -163,7 +163,7 @@
   margin: 0;
   padding: 8px 0;
   min-height: 44px;
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 @media (max-width: 600px) {
   .fe-question-navigation {
@@ -198,11 +198,11 @@
   border-radius: 50%;
   background: #eaf2ec;
   color: #326348;
-  font-size: 12px;
+  font-size: 0.6667rem;
   font-weight: 700;
 }
 .fe-section-title {
-  font-size: 15px;
+  font-size: 0.8333rem;
   font-weight: 700;
   padding: 8px 0;
 }
@@ -227,7 +227,7 @@
   min-width: 0;
 }
 .fe-question-number {
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 650;
   line-height: 44px;
   color: #52635b;
@@ -240,14 +240,14 @@
   text-align: left;
   flex: 1;
   font: inherit;
-  font-size: 15px;
+  font-size: 0.8333rem;
   font-weight: 650;
   line-height: 1.6;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
 .fe-question-title {
-  font-size: 15px;
+  font-size: 0.8333rem;
   font-weight: 650;
   min-height: 44px;
 }
@@ -264,7 +264,7 @@
   border-radius: 6px;
   background: transparent;
   color: #486452;
-  font-size: 13px;
+  font-size: 0.7222rem;
   cursor: pointer;
 }
 .fe-tool:hover:not(:disabled) {
@@ -285,7 +285,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 14px;
+  font-size: 0.7778rem;
   min-height: 38px;
   color: #435b4c;
   min-width: 0;
@@ -310,7 +310,7 @@
   border-bottom: 1px dashed #bdcec2;
   background: transparent;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 .fe-answer-placeholder::placeholder {
   color: #677c6d;
@@ -328,7 +328,7 @@
 .fe-table-preview > div {
   flex: 1 1 110px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 0.6667rem;
   color: #52635b;
 }
 .fe-answer-line {
@@ -351,7 +351,7 @@
 }
 .fe-option-text {
   min-height: 38px;
-  font-size: 14px;
+  font-size: 0.7778rem;
   padding: 6px 4px;
   border-bottom-color: #dce6dd;
 }
@@ -372,7 +372,7 @@
   background: white;
   color: #435b4c;
   font: inherit;
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 .fe-type:disabled {
   color: #52635b;
@@ -382,7 +382,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 0.6667rem;
   min-height: 38px;
 }
 .fe-check input {
@@ -405,7 +405,7 @@
 }
 .fe-question-tools > .btn {
   margin-left: 8px;
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 .fe-add {
   display: inline-flex;
@@ -420,7 +420,7 @@
   background: transparent;
   color: #246442;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.7222rem;
   cursor: pointer;
 }
 .fe-edit-options .fe-add,
@@ -480,7 +480,7 @@
   background: transparent;
   color: #355540;
   font: inherit;
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 .fe-menu button:disabled {
   color: #7f9084;
@@ -490,14 +490,14 @@
   border-radius: 8px;
   padding: 12px;
   margin: 12px 0;
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 .fe-confirm p {
   margin: 0 0 10px;
 }
 .fe-message {
   color: #21603d;
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 .fe-preview {
   max-width: 800px;
@@ -505,7 +505,7 @@
 }
 .fe-hint {
   color: #52635b;
-  font-size: 12px;
+  font-size: 0.6667rem;
   line-height: 1.6;
 }
 .fe-history ol {
@@ -523,7 +523,7 @@
 }
 .fe-history small {
   display: block;
-  font-size: 12px;
+  font-size: 0.6667rem;
   color: #52635b;
 }
 .fe-sheet :focus-visible {
@@ -542,7 +542,7 @@
     padding: 14px;
   }
   .fe-form-title {
-    font-size: 17px;
+    font-size: 0.9444rem;
   }
   .fe-grid,
   .fe-answer-options {
@@ -556,7 +556,7 @@
   }
   .fe-question-label,
   .fe-question-title {
-    font-size: 14px;
+    font-size: 0.7778rem;
   }
   .fe-question-tools {
     flex-wrap: wrap;
@@ -569,7 +569,7 @@
   }
   .fe-actions > .btn {
     flex: 1;
-    font-size: 12px;
+    font-size: 0.6667rem;
     padding: 8px;
   }
   .fe-status > span:nth-child(2) {

@@ -27,8 +27,10 @@ coordina el Lead para que no haya dos escritores en el mismo archivo.
    `src/assets/webfonts`). Prohibido un segundo set de iconos: **`lucide-react` debe salir** de
    `src/data/navegacion.ts` (hoy líneas 1–35 y 148–158) y de `frontend/package.json`.
    Los SVG botánicos del login son decorativos y están aprobados.
-3. **Tipografía:** solo Manrope (variable) y JetBrains Mono, servidas localmente con
-   `@fontsource`. Nada de Google Fonts, nada de familias nuevas.
+3. **Tipografía (pedido del usuario, 7/12/2026):** la misma del Facturador Pro: Hanken Grotesk
+   (texto, `--font-body`), Bricolage Grotesque (títulos, `--font-heading`) e IBM Plex Mono
+   (cifras y código, `--font-mono`), servidas localmente con `@fontsource`. Nada de Google Fonts,
+   nada de familias nuevas.
 4. **Datos ficticios y trazables.** Nunca datos reales de personas. Los instrumentos,
    formatos, roles y plazos deben corresponder a la **Resolución Nº 500-2022-CU-R-UNAS** y a
    los formatos **01–12** que exige, y cubrir las 9 solicitudes de datos (Gestión Pedagógica,

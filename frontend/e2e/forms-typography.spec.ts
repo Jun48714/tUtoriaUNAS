@@ -86,8 +86,17 @@ for (const cuenta of [
       });
       const fuentes = await formulario
         .locator('h1, h2, h3, p, label, input, select, textarea, button')
-        .evaluateAll((elementos) => elementos.map((e) => getComputedStyle(e).fontFamily));
-      expect(fuentes.every((familia) => familia.includes('Manrope Variable'))).toBe(true);
+        .evaluateAll((elementos) =>
+          elementos.map((e) => ({
+            titulo: /^H[1-3]$/.test(e.tagName),
+            familia: getComputedStyle(e).fontFamily,
+          })),
+        );
+      expect(
+        fuentes.every(({ titulo, familia }) =>
+          familia.includes(titulo ? 'Bricolage Grotesque Variable' : 'Hanken Grotesk Variable'),
+        ),
+      ).toBe(true);
     });
   }
 }

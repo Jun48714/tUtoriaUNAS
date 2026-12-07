@@ -1,13 +1,13 @@
 .informe-revision__estado {
   margin: 0;
   color: var(--ink-600);
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 .informe-revision__vacio {
   padding: 12px 0;
   border-top: 1px solid var(--line);
   color: var(--ink-600);
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 .informe-fuentes {
   display: grid;
@@ -24,13 +24,13 @@
   grid-column: 1 / -1;
 }
 .informe-fuentes__cabecera h2 {
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 600;
 }
 .informe-fuentes__cabecera .btn {
   min-height: 30px;
   padding: 4px 0;
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 .sheet--informe-revision #panel-informe-resumen {
   gap: 12px;
@@ -52,7 +52,7 @@
   grid-column: 1;
   grid-row: 1 / span 2;
   color: var(--ink-800);
-  font-size: 13px;
+  font-size: 0.7222rem;
   font-weight: 500;
   line-height: 1.4;
 }
@@ -60,19 +60,19 @@
   grid-column: 2;
   margin: 0;
   color: var(--ink-600);
-  font-size: 12px;
+  font-size: 0.6667rem;
   line-height: 1.35;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 .informe-fuentes__cifras dd strong {
   color: var(--ink-800);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 600;
 }
 .informe-fuentes__detalles > summary {
   color: var(--ink-700);
-  font-size: 13px;
+  font-size: 0.7222rem;
   font-weight: 500;
   cursor: pointer;
 }
@@ -80,11 +80,11 @@
   display: grid;
   gap: 8px;
   padding-top: 10px;
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 .informe-fuentes__nota {
   color: var(--ink-500);
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 
 .informe-respuestas {
@@ -106,7 +106,7 @@
 .informe-respuestas__contador,
 .informe-respuestas__seccion {
   color: var(--ink-600);
-  font-size: 12px;
+  font-size: 0.6667rem;
 }
 .informe-respuestas__botones {
   display: flex;
@@ -125,7 +125,7 @@
 }
 .informe-respuestas__pregunta h3 {
   margin: 4px 0 16px;
-  font-size: 15px;
+  font-size: 0.8333rem;
   overflow-wrap: anywhere;
 }
 .informe-respuestas__valor,
@@ -138,7 +138,7 @@
   justify-content: space-between;
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 .informe-registro__cabecera strong {
   font-weight: 500;
@@ -151,7 +151,7 @@
 }
 .informe-registro__campos dt {
   color: var(--ink-600);
-  font-size: 12px;
+  font-size: 0.6667rem;
   font-weight: 500;
 }
 .informe-registro__campos dd {
@@ -168,7 +168,7 @@
   }
   .informe-fuentes__cifras dt,
   .informe-fuentes__cifras dd {
-    font-size: 12px;
+    font-size: 0.6667rem;
   }
   .sheet--informe-revision .sheet__head {
     padding: 12px;
@@ -200,7 +200,7 @@
   .sheet--informe-revision .tabs button {
     justify-content: center;
     padding: 8px 3px;
-    font-size: 12px;
+    font-size: 0.6667rem;
   }
   .sheet--informe-revision .sheet__foot {
     display: grid;
@@ -212,7 +212,7 @@
     justify-content: center;
     min-width: 0;
     padding: 8px 4px;
-    font-size: 12px;
+    font-size: 0.6667rem;
     white-space: nowrap;
   }
   .informe-registro__campos {

@@ -165,7 +165,7 @@
 }
 
 .icon-btn :is(i, .portal-icon) {
-  font-size: 21px;
+  font-size: 1.1667rem;
   width: 18px;
   height: 18px;
 }
@@ -190,7 +190,7 @@
 }
 
 .icon-btn--sm :is(i, .portal-icon) {
-  font-size: 17px;
+  font-size: 0.9444rem;
   width: 15px;
   height: 15px;
 }
@@ -248,7 +248,7 @@
 }
 
 .field__error :is(i, .portal-icon) {
-  font-size: 15px;
+  font-size: 0.8333rem;
   width: 13px;
   height: 13px;
   flex-shrink: 0;
@@ -329,7 +329,7 @@
 }
 
 .input--mono {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.83rem;
 }
 
@@ -342,7 +342,7 @@
 }
 
 .input--with-icon > :is(i, .portal-icon) {
-  font-size: 17px;
+  font-size: 0.9444rem;
   position: absolute;
   left: 11px;
   top: 50%;
@@ -502,7 +502,7 @@
 }
 
 .search-field > :is(i, .portal-icon) {
-  font-size: 17px;
+  font-size: 0.9444rem;
   position: absolute;
   left: 11px;
   width: 15px;
@@ -666,7 +666,7 @@
 }
 
 .chip :is(i, .portal-icon) {
-  font-size: 15px;
+  font-size: 0.8333rem;
   width: 13px;
   height: 13px;
 }
@@ -692,6 +692,6 @@
   .field input,
   .field select,
   .field textarea {
-    font-size: 18px;
+    font-size: 1rem;
   }
 }

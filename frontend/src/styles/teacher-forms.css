@@ -267,9 +267,7 @@ html:has(dialog.teacher-records-sheet[open]) {
   border-radius: 9px;
   color: var(--green);
   background: var(--ink-50);
-  font:
-    600 var(--text-ui-small) 'JetBrains Mono',
-    monospace;
+  font: 600 var(--text-ui-small) var(--font-mono);
 }
 .teacher-register__body {
   min-width: 0;

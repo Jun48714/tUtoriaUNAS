@@ -15,12 +15,12 @@
 .workspace__inner--dashboard .stat__label {
   margin: 0;
   color: var(--ink-700);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 600;
 }
 .workspace__inner--dashboard .stat__value {
   color: var(--ink-900);
-  font: 750 37px/1.15 var(--font-body);
+  font: 750 2.0556rem/1.15 var(--font-body);
   letter-spacing: -0.05em;
 }
 .workspace__inner--dashboard .stat__visual {
@@ -37,7 +37,7 @@
 .workspace__inner--dashboard .stat__note {
   margin: 0;
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .dashboard-focus-grid {
   display: grid;
@@ -60,13 +60,13 @@
 }
 .dashboard-focus-card .card__head h2 {
   color: var(--chart-ink);
-  font-size: 17px;
+  font-size: 0.9444rem;
   font-weight: 750;
   letter-spacing: -0.02em;
 }
 .dashboard-focus-card .card__head p {
   color: var(--ink-600);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .dashboard-focus-card .card__body {
   padding: 0 22px 18px;
@@ -78,7 +78,7 @@
   gap: 8px;
   min-height: 32px;
   color: var(--green-800);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 700;
   text-decoration: none;
 }
@@ -125,7 +125,7 @@
   border-radius: 9px;
   background: #f0f6f2;
   color: var(--green-800);
-  font-size: 15px;
+  font-size: 0.8333rem;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
@@ -156,12 +156,12 @@
   gap: 3px;
 }
 .dashboard-task__text strong {
-  font-size: 15px;
+  font-size: 0.8333rem;
   font-weight: 650;
 }
 .dashboard-task__text small {
   color: var(--ink-600);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .dashboard-tasks a > .portal-icon {
   width: 10px;
@@ -198,20 +198,20 @@
 }
 .dashboard-next__date > span {
   color: var(--acento-rojo);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
 .dashboard-next__date strong {
   color: var(--green-900);
-  font-size: 39px;
+  font-size: 2.1667rem;
   font-weight: 750;
   line-height: 1.25;
   letter-spacing: -0.05em;
 }
 .dashboard-next__date small {
-  font-size: 14px;
+  font-size: 0.7778rem;
   color: var(--ink-600);
 }
 .dashboard-next__info {
@@ -219,14 +219,14 @@
 }
 .dashboard-session__type {
   color: #2f5e3e;
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 650;
 }
 .dashboard-next h3 {
   margin: 8px 0 14px;
   max-width: 36ch;
   color: #203d2a;
-  font-size: clamp(18px, 1.45vw, 23px);
+  font-size: clamp(1rem, 1.45vw, 1.2778rem);
   font-weight: 750;
   line-height: 1.45;
   letter-spacing: -0.025em;
@@ -237,7 +237,7 @@
   gap: 8px;
   margin-top: 7px;
   color: var(--ink-600);
-  font-size: 14px;
+  font-size: 0.7778rem;
   overflow-wrap: anywhere;
 }
 .dashboard-next p .portal-icon {
@@ -253,7 +253,7 @@
   padding: 10px 22px;
   border-top: 1px solid var(--line);
   color: var(--ink-600);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .dashboard-schools {
   display: grid;
@@ -268,7 +268,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  font-size: 14px;
+  font-size: 0.7778rem;
   color: #304c3b;
 }
 .dashboard-school__name > span {
@@ -281,14 +281,12 @@
   display: inline-block;
   margin-right: 5px;
   color: var(--chart-text);
-  font:
-    500 14px 'JetBrains Mono',
-    monospace;
+  font: 500 0.7778rem var(--font-mono);
 }
 .dashboard-school__name small {
   flex-shrink: 0;
   color: var(--ink-600);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-variant-numeric: tabular-nums;
 }
 .dashboard-school__result {
@@ -303,7 +301,7 @@
   border-radius: 4px;
   background: #eef7f2;
   text-align: right;
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -344,13 +342,13 @@
     padding: 14px;
   }
   .workspace__inner--dashboard .stat__label {
-    font-size: 14px;
+    font-size: 0.7778rem;
   }
   .workspace__inner--dashboard .stat__value {
-    font-size: 31px;
+    font-size: 1.7222rem;
   }
   .workspace__inner--dashboard .stat__note {
-    font-size: 14px;
+    font-size: 0.7778rem;
   }
   .workspace__inner--dashboard .stat__visual,
   .workspace__inner--dashboard .stat__visual > .portal-icon {
@@ -367,7 +365,7 @@
     padding-inline: 16px;
   }
   .dashboard-focus-card .card__head h2 {
-    font-size: 15px;
+    font-size: 0.8333rem;
   }
   .dashboard-next {
     gap: 14px;
@@ -377,7 +375,7 @@
     padding: 10px;
   }
   .dashboard-next h3 {
-    font-size: 18px;
+    font-size: 1rem;
   }
   .dashboard-session__footer {
     padding-inline: 16px;
@@ -388,7 +386,7 @@
   }
   .dashboard-text-link {
     gap: 5px;
-    font-size: 14px;
+    font-size: 0.7778rem;
   }
 }
 @media (max-width: 479px) {

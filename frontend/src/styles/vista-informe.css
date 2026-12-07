@@ -7,7 +7,7 @@
 .ri-tabla {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 .ri-tabla th,
 .ri-tabla td {
@@ -51,7 +51,7 @@ body.ri-ventana {
 }
 .ri-cabecera span {
   color: #52695b;
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 .ri-cabecera button {
   min-height: 40px;
@@ -61,7 +61,7 @@ body.ri-ventana {
   background: #17613a;
   color: white;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.7222rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -82,7 +82,7 @@ body.ri-ventana .fo-impresion.ri-contenido {
   border-radius: 6px;
   background: #fff4d7;
   color: #694f16;
-  font-size: 13px;
+  font-size: 0.7222rem;
   font-weight: 650;
 }
 .ri-apoyo h2 {

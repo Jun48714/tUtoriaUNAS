@@ -1,7 +1,7 @@
 :root {
   scrollbar-gutter: stable both-edges;
   overflow-anchor: none;
-  font-size: 112.5%;
+  font-size: 125%;
   font-family: var(--font-body);
   color: var(--ink-700);
   background: var(--background);
@@ -32,8 +32,9 @@
   --falcon-gray-900: var(--ink-900);
   --falcon-input-placeholder-color-global: var(--ink-700);
   --falcon-btn-falcon-box-shadow: 0 0 0 1px var(--line-strong), 0 2px 5px rgb(43 45 80 / 8%);
-  --font-body: 'Manrope Variable', sans-serif;
-  --font-heading: var(--font-body);
+  --font-body: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-heading: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --text-ui-title: 1rem;
   --text-ui-list-title: 0.9375rem;
   --text-ui-body: 0.9444rem;
@@ -41,7 +42,8 @@
   --text-ui-small: 0.78rem;
   --text-ui-tab: 0.845rem;
   --falcon-body-font-family: var(--font-body);
-  --falcon-font-sans-serif: var(--font-heading);
+  --falcon-font-sans-serif: var(--font-body);
+  --falcon-font-monospace: var(--font-mono);
   --green: #2b7d3c;
   --green-hover: #22662f;
   --green-soft: #eaf6ec;
@@ -198,7 +200,7 @@ small {
   font-size: 0.78rem;
 }
 code {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.78rem;
   overflow-wrap: anywhere;
 }

@@ -95,7 +95,7 @@
 }
 .tutoring-option--face .form-choice-face {
   color: var(--green-800);
-  font-size: 24px;
+  font-size: 1.3333rem;
   flex-shrink: 0;
 }
 .tutoring-option:has(input:checked) {
@@ -242,7 +242,7 @@
   max-width: 100%;
 }
 .tutoring-read-navigation > span {
-  font-size: 12px;
+  font-size: 0.6667rem;
   margin-right: auto;
 }
 .tutoring-read-navigation .btn {

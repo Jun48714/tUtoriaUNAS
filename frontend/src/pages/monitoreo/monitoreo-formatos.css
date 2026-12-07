@@ -78,9 +78,7 @@
   border-radius: 5px;
   background: var(--green-50);
   color: var(--green-800);
-  font:
-    0.76rem 'JetBrains Mono',
-    monospace;
+  font: 0.76rem var(--font-mono);
 }
 
 .mon-formatos__row[aria-current='true'] .mon-formatos__number {

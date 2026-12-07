@@ -230,9 +230,7 @@
 }
 .referral-subject > small {
   color: var(--ink-500);
-  font:
-    0.64rem/1.6 'JetBrains Mono',
-    monospace;
+  font: 0.64rem/1.6 var(--font-mono);
 }
 .referral-date {
   display: block;

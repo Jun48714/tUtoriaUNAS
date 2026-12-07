@@ -279,7 +279,7 @@ const BASE: ChartOption = {
   color: [PALETTE.green, PALETTE.violet],
   animationDuration: 450,
   animationDurationUpdate: 250,
-  textStyle: { fontFamily: 'Manrope Variable, sans-serif', fontSize: 14, color: '#354a65' },
+  textStyle: { fontFamily: 'Hanken Grotesk Variable, sans-serif', fontSize: 14, color: '#354a65' },
   tooltip: {
     trigger: 'axis',
     confine: true,
@@ -288,7 +288,11 @@ const BASE: ChartOption = {
     borderColor: '#a9bad0',
     backgroundColor: '#fff',
     extraCssText: 'border-radius:10px;box-shadow:0 8px 30px rgba(31,45,65,.12)',
-    textStyle: { fontFamily: 'Manrope Variable, sans-serif', color: '#1c3046', fontSize: 14 },
+    textStyle: {
+      fontFamily: 'Hanken Grotesk Variable, sans-serif',
+      color: '#1c3046',
+      fontSize: 14,
+    },
     axisPointer: { type: 'line', lineStyle: { color: '#7389a5', type: 'dashed' } },
   },
   grid: { left: 8, right: 18, top: 18, bottom: 8, containLabel: true },
@@ -774,7 +778,7 @@ export function PortalCharts({
           axisLabel: {
             color: PALETTE.text,
             fontSize: 12,
-            fontFamily: 'JetBrains Mono',
+            fontFamily: 'IBM Plex Mono',
             margin: 12,
             interval: 0,
           },
@@ -789,7 +793,7 @@ export function PortalCharts({
           axisLabel: {
             color: PALETTE.text,
             fontSize: 12,
-            fontFamily: 'JetBrains Mono',
+            fontFamily: 'IBM Plex Mono',
             margin: 40,
             align: 'right',
             interval: 0,

@@ -7,7 +7,7 @@ dialog.sheet.chart-data-sheet {
   padding: 14px 24px;
 }
 .chart-data-sheet .sheet__head h2 {
-  font-size: 18px;
+  font-size: 1rem;
   font-weight: 700;
 }
 .chart-data-sheet .sheet__body {
@@ -18,13 +18,13 @@ dialog.sheet.chart-data-sheet {
   border-collapse: collapse;
   table-layout: fixed;
   color: var(--ink-800);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .chart-data-table th {
   padding: 12px 16px;
   background: #f2f6f3;
   color: #496151;
-  font-size: 12px;
+  font-size: 0.6667rem;
   font-weight: 650;
   line-height: 1.5;
   text-align: right;
@@ -65,7 +65,7 @@ dialog.sheet.chart-data-sheet {
   width: 100%;
 }
 .chart-data-pagination > span {
-  font-size: 12px;
+  font-size: 0.6667rem;
   font-variant-numeric: tabular-nums;
   color: #52695b;
 }
@@ -75,7 +75,7 @@ dialog.sheet.chart-data-sheet {
 }
 .chart-data-pagination .btn {
   min-height: 40px;
-  font-size: 13px;
+  font-size: 0.7222rem;
 }
 @media (max-width: 600px) {
   dialog.sheet.chart-data-sheet {
@@ -87,7 +87,7 @@ dialog.sheet.chart-data-sheet {
     padding: 16px;
   }
   .chart-data-sheet .sheet__head h2 {
-    font-size: 16px;
+    font-size: 0.8889rem;
   }
   .chart-data-sheet .sheet__body {
     padding: 0 16px;
@@ -112,7 +112,7 @@ dialog.sheet.chart-data-sheet {
   .chart-data-records h3 {
     margin: 0 0 8px;
     color: #294b37;
-    font-size: 14px;
+    font-size: 0.7778rem;
     font-weight: 700;
   }
   .chart-data-records dl {
@@ -122,7 +122,7 @@ dialog.sheet.chart-data-sheet {
     margin: 0;
   }
   .chart-data-records dt {
-    font-size: 11px;
+    font-size: 0.6111rem;
     font-weight: 500;
     color: #52695b;
     line-height: 1.5;
@@ -131,7 +131,7 @@ dialog.sheet.chart-data-sheet {
   .chart-data-records dd {
     margin: 4px 0 0;
     color: #203e2d;
-    font-size: 15px;
+    font-size: 0.8333rem;
     font-weight: 650;
     font-variant-numeric: tabular-nums;
   }

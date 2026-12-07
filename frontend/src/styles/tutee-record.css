@@ -314,7 +314,7 @@
 .tutee-record .empty-state__illustration > .portal-icon {
   width: 26px;
   height: 26px;
-  font-size: 26px;
+  font-size: 1.4444rem;
 }
 .tutee-record .empty-state p {
   grid-column: 2;

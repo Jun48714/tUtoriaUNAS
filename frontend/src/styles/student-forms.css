@@ -88,6 +88,7 @@
 }
 .sf-entrevista__titulo {
   color: var(--ink-900);
+  font-family: var(--font-heading);
   font-size: 1.15rem;
   font-weight: 600;
 }

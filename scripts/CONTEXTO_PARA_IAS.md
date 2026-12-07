@@ -674,3 +674,114 @@ contenedores aparte (ya eliminados) y Playwright con red simulada Perú → VPS 
   conflicto y desconexión, y la preparación auditada del Formato 01 en un esquema sintético.
 - El usuario indicó ejecutar las etapas locales sin confirmación adicional. Se actualizó esa regla
   en CLAUDE.md y AGENTS.md. Los cambios se publican cuando el usuario lo solicita expresamente.
+
+## 26. Datos de demostración de la docente DOC-0422 (2 de diciembre de 2026)
+
+Pedido del usuario: la cuenta `mparedes@unas.edu.pe` (Marta Elena Paredes Auqui, tutora y coordinadora de la
+escuela IIS) entraba con el portal vacío y necesitaba datos con aspecto real para una demostración, sin
+etiquetas de «ficticio». Se cargaron **directamente en la base de producción** (`/opt/tutoria-unas`, Docker),
+no en la semilla del repositorio. Respaldo previo: `/home/opc/respaldos-tutoria/2026-12-02-datos-mparedes/tutoria_unas.dump`;
+junto a él quedan `gen.py` (generador) y `datos-mparedes.sql` (lo cargado, en una transacción).
+
+- 10 estudiantes sintéticos de IIS (ciclos 3 a 9, códigos `EST-2022…2025…`), con matrícula, horario sin cruces,
+  resumen académico y asignación activa a DOC-0422 en 2026-II.
+- 19 sesiones (14 realizadas, 5 programadas hasta el 16/12) con asistencia, acuerdos y F06/F07, F10/F11;
+  entrevistas F03/F04/F05 en distintos estados, F02 en borrador, F09, 4 atenciones F08, 2 derivaciones F12 con
+  seguimiento, 3 actividades del plan IIS, mensajes, notificaciones, 2 solicitudes de cambio y auditoría.
+- Los 10 personas son inventadas: no corresponden al padrón real importado. No hay cuentas de estudiante para ellos.
+- La semilla del repositorio y las pruebas no cambiaron. Una restauración del respaldo anterior borra estos datos.
+- Hay datos de prueba antiguos en IIS (p. ej. la actividad de plan «Hola/Prueba» y un tutor sin cohorte, DOC-0431)
+  que se dejaron sin tocar. No se verificó visualmente: el servidor no tiene navegador; sí la API (`/api/tutoria/estado`
+  y `/api/monitoreo/escuela`) con la sesión de la propia docente.
+
+## 27. Refactor de mantenibilidad del backend (3 de diciembre de 2026)
+
+Pedido del usuario: reducir el acoplamiento a clases concretas y la densidad del código. Sin cambio de comportamiento.
+
+- **Interfaces** para los servicios que consumen los controladores: `IAgendaService`, `IDocumentosService`,
+  `IEstadoTutoriaService`, `ISistemaService`, `IComunicacionService`, `IGestionSistemaService`, `ICalendarioService`,
+  `IMonitoreoService`, `IEditorFormatosService`, `ICuentasAdminService`, `IVerificacionCuentaService`,
+  `IImportadorPadronService`. Controladores y colaboradores (`EstadoTutoriaService`, `GestionSistemaService`,
+  `PrecalentamientoApi`, `LocalAuthController`) dependen de la interfaz. Los miembros estáticos siguen en la clase.
+  `TutoriaContext`, `CredencialesCuentaService` y `CatalogoFormatos` siguen concretos (las pruebas los usan directamente).
+- **`Program.cs`** pasó de 292 a 58 líneas. El registro vive en `Configuration/ServiciosDeSeguridad.cs`,
+  `ServiciosDeInfraestructura.cs` y `ServiciosDeTutoria.cs`; los comandos de línea (`--migrate`, `--bootstrap`,
+  `--recordatorios`, `--crear-cuenta`…) en `Cli/ComandosAdministrativos.cs`. Las lecturas de configuración que eran
+  inmediatas o diferidas se conservaron tal cual (las pruebas con `WebApplicationFactory` dependen de ello).
+- **`TutoriaContext.cs`** se separó en `ActorTutoria.cs`, `JsonDatos.cs` y `TutoriaContext.cs`; `Actor()` se dividió en
+  pasos con nombre respetando el orden de validaciones y consultas. Se partieron además las 7 líneas más largas
+  de `AgendaService`, `DocumentosService`, `CuentasAdminService` y `GestionSistemaService`.
+- Líneas largas: se partieron con scripts que solo cambian espacios y saltos de línea (comas fuera de cadenas, antes
+  de `&&`, `||`, `??` y de `.Método()` encadenados; textos largos con `+` en límites de frase) y se comprobó que el
+  texto resultante fuera idéntico. Además se separaron a mano bloques con varias instrucciones, se partieron 4 consultas
+  SQL entre cláusulas y se reutilizó `EtapaDeCiclo`. De 190 líneas de más de 200 caracteres quedan 7: el HTML de
+  `PlantillaCorreo` (no se tocó para no alterar el correo que reciben los usuarios) y una lista de ejemplos.
+- **`TutoriaContext` detrás de `ITutoriaContext`** (`Services/ITutoriaContext.cs`): todos los servicios, controladores y
+  el filtro de permisos dependen de la interfaz. `TutoriaContext.Version` sigue siendo estático.
+- **`TrabajoPeriodico`** (`Services/TrabajoPeriodico.cs`): clase base (método plantilla) de `PublicadorAvisos`,
+  `DespachadorCorreoCuenta` y `DespachadorRecordatorios`. Centraliza ciclo, ámbito por ciclo, cierre limpio al cancelar,
+  fallos recuperables (`EsRecuperable`/`AlFallar`) y espera. Un fallo no declarado recuperable sigue deteniendo el
+  proceso, como antes. Cambio menor de tiempo: el publicador de avisos espera 15 s tras terminar cada ciclo (antes
+  era un temporizador de periodo fijo de 15 s). `PrecalentamientoApi` es de una sola pasada y no la usa.
+- Verificado en un contenedor SDK 10 con un PostgreSQL 17 desechable (la base de producción no se tocó):
+  **177/177 pruebas, repetidas tras cada etapa** (169 previas, 72 de ellas con PostgreSQL, + 8 nuevas: servicios y contexto falsos, y el esqueleto de los workers, estable en 10 repeticiones con CPU saturada). Contenedor
+  desechable eliminado. No se desplegó nada: `/opt/tutoria-unas` y sus contenedores siguen con la versión anterior.
+
+## 28. Tipografía igual al Facturador Pro (7 de diciembre de 2026, sin commit, desplegado)
+
+Pedido del usuario: el mismo texto/fuente en todo el sistema que el Facturador Pro alojado en el mismo
+servidor (`net.facturador.sistemavirtual.online`, código en `/home/opc/FacturacionPro/sunat_extraido/sunat`,
+`public/css/tenant-theme.css`). El usuario autorizó expresamente cambiar la regla 3 de AGENTS.md.
+
+- Fuentes del Facturador: Hanken Grotesk (texto, botones, menús), Bricolage Grotesque con eje óptico
+  (títulos, marca, diálogos) e IBM Plex Mono (cifras y código).
+- Frontend: `@fontsource-variable/hanken-grotesk` y `@fontsource-variable/bricolage-grotesque` (en
+  `styles/fonts.css`, latin y latin-ext) y `@fontsource/ibm-plex-mono` 400/500/600 (cargada con el portal en
+  `AppLayoutConConsultas`). Salen Manrope y JetBrains Mono. Tokens en `global.css`: `--font-body`,
+  `--font-heading`, `--font-mono`; `--falcon-font-sans-serif` pasa a `--font-body` (botones, campos,
+  insignias, como el Facturador) y los ~30 `'JetBrains Mono'` fijos usan `var(--font-mono)`. Menú lateral y
+  títulos de grupo pasan al texto; `.sf-entrevista__titulo` al de títulos. ECharts usa los nombres directos.
+- Verificado: build, ESLint, Prettier, Vitest 333/333; Playwright (contenedor) con fuentes computadas en login
+  y paneles de estudiante, tutor y coordinación, y capturas. `forms-typography` del estudiante pasa.
+- E2E desactualizadas, ajenas a la fuente: sin `VITE_DEMO_PASSWORD` el login demo falla; con
+  `VITE_DEMO_PASSWORD=tutoria2026`, el caso tutor de `forms-typography` no encuentra el buscador y
+  `theme-consistency` consulta elementos que ya no existen.
+- pnpm no está en el PATH del servidor: usar `npx -y pnpm@11.25.0 … --store-dir /home/opc/.local/share/pnpm/store`
+  en el host (no instalar desde un contenedor Alpine: deja binarios musl en `node_modules`).
+- **Desplegado el 7/12/2026 (autorizado por el usuario), solo el frontend.** Respaldo:
+  `/home/opc/respaldos-tutoria/2026-12-07-fuentes/opt-frontend.tgz` e imagen
+  `tutoria-unas-web:rollback-2026-12-07` (= `af9f32378f2e`, la que estaba sirviendo; `latest` previo era
+  `489cdc…`, construida y nunca levantada). `rsync --delete` de `frontend/` a `/opt/tutoria-unas/frontend`
+  (sin `node_modules`, `.pnpm-store`, `dist`), `docker compose build web` y `up -d --no-deps web`. Solo cambió
+  el contenido de los archivos de la fuente. Backend, base y Caddy sin tocar; el refactor del backend (sección 27)
+  sigue sin desplegar. Verificado: web healthy, `/login` 200, CSS servido con Hanken/Bricolage, login real
+  renderizado en Chromium con las fuentes cargadas y sin errores de consola.
+  Rollback: `docker tag tutoria-unas-web:rollback-2026-12-07 tutoria-unas-web:latest` y
+  `docker compose up -d --no-build --no-deps web`.
+
+## 29. Barra de filtros alineada y texto un poco más grande (7 de diciembre de 2026, sin commit, desplegado)
+
+Pedido del usuario: en el inicio la fila «Semestre / Docente tutor / Periodo / Padrón / Sesiones / Revisar informes»
+estaba descuadrada, y el texto de todo el sistema debía crecer un poco.
+
+- Causa: `.dashboard-page .page-head__actions` tenía `margin-left: auto`; al pasar a la segunda línea se pegaba a la
+  derecha y su borde izquierdo no coincidía con el título ni las tarjetas. Ahora ocupa todo el ancho
+  (`flex: 1 1 100%`, `justify-content: space-between`): filtros al borde izquierdo, `.dashboard-actions` al derecho
+  (`margin-left: auto`, anulado en ≤ 680 px, donde todo se apila).
+- Texto: la raíz pasa de 112.5 % (18 px) a 118.75 % (19 px). Los 145 tamaños de letra fijos en `px` de las hojas
+  propias (no `assets/vendor`) se convirtieron a `rem` equivalente sobre 18 px (14px → 0.7778rem), para que también
+  crezcan. Los tamaños de ECharts (`fontSize` en TSX) siguen en px.
+- Verificado: build, ESLint, Prettier, Vitest 333/333; Playwright en 1920/1440/1280/1024/768/390/320 px para los tres
+  roles: filtros, título y tarjetas comparten borde izquierdo; botones y tarjetas, borde derecho; sin desborde.
+- Desplegado (solo frontend). Respaldo `/home/opc/respaldos-tutoria/2026-12-07-tamano/opt-frontend.tgz` e imagen
+  `tutoria-unas-web:rollback-2026-12-07-b`. Producción: web healthy, raíz 19 px, sin errores de consola en el login.
+- **Segundo aumento (mismo día, desplegado):** el usuario pidió más tamaño y el login «muy chiquito». Raíz 118.75 % →
+  **125 % (20 px)**; en `auth.css` todos los `font-size` en rem se multiplicaron por 1,12 (etiquetas ≈ 17,5 px, título
+  del panel ≈ 41 px). Sin desborde en 320–1920 px; filtros y tarjetas siguen alineados. En coordinación a 1366 px los
+  botones bajan a una segunda fila alineada a la derecha. Respaldo `/home/opc/respaldos-tutoria/2026-12-07-tamano-2/`
+  e imagen `tutoria-unas-web:rollback-2026-12-07-c`. Producción: web healthy, raíz 20 px, login sin errores.
+- **Fila de filtros en una línea (mismo día, desplegado):** con 20 px los botones de coordinación (con «Padrón») bajaban
+  a una segunda fila pegada a la derecha. Se quitó `margin-left: auto` de `.dashboard-actions` (con `space-between`,
+  en una línea quedan a la derecha; si bajan, empiezan en el borde izquierdo) y se redujeron márgenes: separación 14 → 12 px,
+  relleno de botones 16 → 14 px, relleno derecho de los select 32 → 30 px. Con el botón «Padrón» cabe en una fila a
+  1600 y 1920 px; desde 1366 px los botones bajan alineados a la izquierda. Imagen previa: `tutoria-unas-web:rollback-2026-12-07-d`.

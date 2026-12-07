@@ -49,7 +49,7 @@ async function appearance(page: Page) {
         search: bounds('.topbar__search'),
         heading: { x: heading.x + scrollX, y: heading.y + scrollY },
       },
-      fontLoaded: document.fonts.check('600 16px "Manrope Variable"'),
+      fontLoaded: document.fonts.check('600 16px "Hanken Grotesk Variable"'),
       overflow: document.documentElement.scrollWidth - innerWidth,
     };
   });
@@ -83,9 +83,9 @@ for (const account of accounts) {
       await page.goto(`${baseURL}/${account.role}/sesiones`);
       const calendar = await appearance(page);
       expect(calendar.fontLoaded).toBe(true);
-      expect(calendar.body.font).toContain('Manrope Variable');
-      expect(calendar.brand.font).toBe(calendar.body.font);
-      expect(calendar.heading.font).toBe(calendar.body.font);
+      expect(calendar.body.font).toContain('Hanken Grotesk Variable');
+      expect(calendar.heading.font).toContain('Bricolage Grotesque Variable');
+      expect(calendar.brand.font).toBe(calendar.heading.font);
       expect(calendar.description.font).toBe(calendar.body.font);
       const { overflow, ...theme } = calendar;
       expect(overflow).toBeLessThanOrEqual(1);

@@ -10,14 +10,17 @@
   flex: 1 1 240px;
   min-width: 0;
 }
+/* Fila propia a todo el ancho: en una línea, filtros a la izquierda y botones a la derecha;
+   si no caben, los botones bajan y empiezan en el mismo borde izquierdo que los filtros. */
 .dashboard-page .page-head__actions {
   display: flex;
+  flex: 1 1 100%;
   align-items: flex-end;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px 14px;
+  gap: 12px;
   min-width: 0;
   max-width: 100%;
-  margin-left: auto;
 }
 .dashboard-actions {
   display: flex;
@@ -32,7 +35,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 16px;
+  padding: 0 14px;
   font-size: 0.8889rem;
   font-weight: 600;
   white-space: nowrap;
@@ -75,7 +78,7 @@
   max-width: 220px;
   height: 38px;
   min-height: 38px;
-  padding: 0 32px 0 11px;
+  padding: 0 30px 0 11px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm, 6px);
   background-color: var(--surface);
@@ -126,7 +129,7 @@
 .dashboard-filters .dashboard-filters__error {
   width: 100%;
   color: #943629;
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .portal-charts-grid {
   display: grid;
@@ -163,22 +166,20 @@
   display: block;
   margin-bottom: 7px;
   color: var(--chart-text);
-  font:
-    14px 'JetBrains Mono',
-    monospace;
+  font: 0.7778rem var(--font-mono);
   letter-spacing: 0.11em;
 }
 .analytics-card-head h2 {
   margin: 0;
   color: var(--chart-ink);
-  font-size: 20px;
+  font-size: 1.1111rem;
   font-weight: 750;
   letter-spacing: -0.025em;
 }
 .analytics-card-head p {
   margin-top: 6px;
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
   line-height: 1.5;
 }
 .chart-tabs {
@@ -197,7 +198,7 @@
   border-radius: 5px;
   background: transparent;
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 700;
   line-height: 1.4;
   white-space: nowrap;
@@ -232,7 +233,7 @@
 }
 .chart-activity-total > strong {
   color: var(--chart-ink);
-  font-size: 46px;
+  font-size: 2.5556rem;
   font-weight: 750;
   letter-spacing: -0.06em;
   line-height: 1;
@@ -241,7 +242,7 @@
 .chart-activity-total > span:not(.chart-execution-badge) {
   max-width: 80px;
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
   line-height: 1.5;
 }
 .chart-execution-badge {
@@ -250,7 +251,7 @@
   border-radius: 5px;
   background: #eaf5f0;
   color: #205e49;
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 700;
 }
 .chart-series-legend {
@@ -264,7 +265,7 @@
   align-items: center;
   gap: 6px;
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .chart-series-legend i {
   width: 8px;
@@ -277,7 +278,7 @@
 }
 .chart-series-legend b {
   color: var(--ink-800);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
@@ -320,21 +321,17 @@
 }
 .chart-radial-total > span {
   color: var(--chart-text);
-  font:
-    14px 'JetBrains Mono',
-    monospace;
+  font: 0.7778rem var(--font-mono);
   letter-spacing: 0.16em;
 }
 .chart-radial-total strong {
   color: var(--chart-ink);
-  font:
-    500 39px/1.2 'JetBrains Mono',
-    monospace;
+  font: 500 2.1667rem/1.2 var(--font-mono);
   letter-spacing: -0.065em;
 }
 .chart-radial-total small {
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .portal-chart__status {
   position: absolute;
@@ -345,7 +342,7 @@
   justify-content: center;
   gap: 12px;
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .chart-state-legend {
   display: grid;
@@ -361,7 +358,7 @@
   gap: 7px;
   min-width: 0;
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .chart-state-legend i {
   width: 7px;
@@ -372,9 +369,7 @@
 .chart-state-legend strong {
   margin-left: auto;
   color: var(--ink-800);
-  font:
-    500 14px 'JetBrains Mono',
-    monospace;
+  font: 500 0.7778rem var(--font-mono);
 }
 .chart-activity-footer {
   display: flex;
@@ -385,7 +380,7 @@
   padding: 12px 0;
   margin-top: 8px;
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .chart-activity-footer > span:first-child {
   display: flex;
@@ -409,16 +404,16 @@
   padding-block: 13px;
   border-top: 1px solid var(--chart-line);
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .chart-instrument-footer strong {
   color: var(--green-800);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 750;
 }
 .chart-instrument-footer small {
   color: var(--chart-text);
-  font-size: 14px;
+  font-size: 0.7778rem;
   font-weight: 500;
 }
 .chart-instrument-footer > div {
@@ -435,7 +430,7 @@
 }
 .chart-instrument-footer b {
   color: #28573f;
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .chart-data-trigger {
   display: inline-flex;
@@ -447,7 +442,7 @@
   border-radius: 6px;
   background: var(--surface);
   font: inherit;
-  font-size: 13px;
+  font-size: 0.7222rem;
   font-weight: 600;
   cursor: pointer;
   min-height: 40px;
@@ -524,7 +519,7 @@
     flex-basis: 100%;
   }
   .analytics-card-head h2 {
-    font-size: 18px;
+    font-size: 1rem;
   }
   .portal-chart-card .card__body {
     padding: 18px 18px 0;
@@ -536,7 +531,7 @@
     margin-left: auto;
   }
   .chart-activity-total > strong {
-    font-size: 37px;
+    font-size: 2.0556rem;
   }
   .chart-series-legend {
     gap: 16px;
@@ -549,7 +544,7 @@
     margin-bottom: 20px;
   }
   .chart-state-legend li {
-    font-size: 14px;
+    font-size: 0.7778rem;
   }
   .chart-card--formats .portal-chart {
     height: 320px;
@@ -569,7 +564,7 @@
     gap: 12px;
   }
   .chart-state-legend li {
-    font-size: 14px;
+    font-size: 0.7778rem;
   }
 }
 @media (max-width: 479px) {

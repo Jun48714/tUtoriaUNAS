@@ -160,7 +160,7 @@ a.btn.btn-primary:active {
   gap: 12px;
   margin: 0 0 10px;
   color: var(--ink-600);
-  font: 600 0.78rem var(--font-heading);
+  font: 600 0.78rem var(--font-body);
 }
 .sidebar__group-title::after {
   content: '';
@@ -191,7 +191,7 @@ a.btn.btn-primary:active {
   color: var(--ink-700);
   text-align: left;
   text-decoration: none;
-  font: 600 0.9rem/1.45 var(--font-heading);
+  font: 600 0.9rem/1.45 var(--font-body);
   border-radius: 6px;
   transition:
     background-color var(--nav-duration) var(--nav-ease),
@@ -200,7 +200,7 @@ a.btn.btn-primary:active {
 .sidebar__link > :is(i, .portal-icon):first-child {
   width: 16px;
   height: 16px;
-  font-size: 16px;
+  font-size: 0.8889rem;
   flex-shrink: 0;
 }
 .sidebar__link > .portal-art:first-child {
@@ -330,7 +330,7 @@ a.btn.btn-primary:active {
 .sidebar__chevron {
   width: 9px;
   height: 9px;
-  font-size: 14px;
+  font-size: 0.7778rem;
   transition: transform var(--nav-duration) var(--nav-ease);
 }
 [aria-expanded='true'] > .sidebar__chevron {
@@ -462,7 +462,7 @@ a.btn.btn-primary:active {
   left: 14px;
   z-index: 1;
   width: 14px;
-  font-size: 15px;
+  font-size: 0.8333rem;
   transform: translateY(-50%);
   color: var(--ink-700);
   pointer-events: none;
@@ -549,7 +549,7 @@ a.btn.btn-primary:active {
 }
 .user-menu__chevron {
   width: 8px;
-  font-size: 14px;
+  font-size: 0.7778rem;
   transform: rotate(90deg);
 }
 .user-menu__identity {
@@ -596,7 +596,7 @@ a.btn.btn-primary:active {
   font-size: 0.78rem;
 }
 .demo-banner > :is(i, .portal-icon) {
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .demo-banner__period {
   margin-left: auto;
@@ -646,7 +646,7 @@ a.btn.btn-primary:active {
   font-size: 0.78rem;
 }
 .app-breadcrumbs :is(i, .portal-icon) {
-  font-size: 14px;
+  font-size: 0.7778rem;
 }
 .app-breadcrumbs [aria-current] {
   color: var(--ink-600);
@@ -853,7 +853,7 @@ a.btn.btn-primary:active {
   .topbar__search input.form-control {
     height: 42px;
     padding-right: 40px;
-    font-size: 18px;
+    font-size: 1rem;
   }
   .topbar .topbar__search--open .topbar__search-close {
     display: inline-flex;
