@@ -50,7 +50,8 @@ public sealed class LectorXlsx : IDisposable
             var destinos = new Dictionary<string, string>(StringComparer.Ordinal);
             using (var rels = Abrir("xl/_rels/workbook.xml.rels"))
                 while (rels?.Read() == true)
-                    if (rels.NodeType == XmlNodeType.Element && rels.LocalName == "Relationship" && rels.GetAttribute("Id") is { } id && rels.GetAttribute("Target") is { } destino)
+                    if (rels.NodeType == XmlNodeType.Element && rels.LocalName == "Relationship" && rels.GetAttribute("Id") is { } id
+                        && rels.GetAttribute("Target") is { } destino)
                         destinos[id] = destino.StartsWith('/') ? destino.TrimStart('/') : "xl/" + destino;
             var hojas = new List<string>();
             using (var libroXml = Abrir("xl/workbook.xml") ?? throw new TutoriaError(400, "El archivo no es un libro de Excel (.xlsx) válido."))

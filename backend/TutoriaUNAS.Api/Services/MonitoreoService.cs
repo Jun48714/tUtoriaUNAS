@@ -10,7 +10,7 @@ namespace TutoriaUNAS.Api.Services;
 /// Lo usa el coordinador de escuela (docente designado por la administración) y la administración institucional
 /// cuando elige una escuela. No modifica nada y solo muestra el contenido de los formatos ya enviados.
 /// </summary>
-public sealed class MonitoreoService(TutoriaDbContext db, TutoriaContext context)
+public sealed class MonitoreoService(TutoriaDbContext db, ITutoriaContext context) : IMonitoreoService
 {
     private static readonly string[] Cerrados = ["enviado", "aprobado"];
 

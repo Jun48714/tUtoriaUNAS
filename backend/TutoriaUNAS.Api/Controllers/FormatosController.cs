@@ -9,7 +9,7 @@ namespace TutoriaUNAS.Api.Controllers;
 
 [ApiController, Route("api/formatos"), Authorize(Policy = RoleNames.TutoringAccessPolicy), RequestSizeLimit(256_000)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class FormatosController(EditorFormatosService editor) : ControllerBase
+public sealed class FormatosController(IEditorFormatosService editor) : ControllerBase
 {
     [HttpGet("{codigo}/editor")]
     public Task<EditorFormatoDto> Leer(string codigo, CancellationToken ct) => editor.Leer(codigo, ct);

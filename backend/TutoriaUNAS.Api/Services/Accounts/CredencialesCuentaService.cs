@@ -15,7 +15,9 @@ public sealed class CredencialesCuentaService(TutoriaDbContext db, IPasswordHash
     TimeProvider clock, IOptions<CuentasOptions> options, ColaCorreoCuenta cola)
 {
     private const int MaxIntentosFallidos = 10;
-    private static readonly Lazy<string> DummyHash = new(() => new PasswordHasher<CredencialCuentaEntity>(Options.Create(new PasswordHasherOptions { IterationCount = 210000 })).HashPassword(new(), SeguridadCuenta.Aleatorio()));
+    private static readonly Lazy<string> DummyHash = new(() => new PasswordHasher<CredencialCuentaEntity>(Options.Create(new PasswordHasherOptions { IterationCount = 210000 }))
+        .HashPassword(new(),
+        SeguridadCuenta.Aleatorio()));
     public void ExigirDisponible() => TutoriaError.Exigir(options.Value.Enabled, "El servicio de cuentas institucionales no está habilitado.", 503);
     public async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> Bloquear(string correo, CancellationToken ct)
     {
@@ -23,7 +25,8 @@ public sealed class CredencialesCuentaService(TutoriaDbContext db, IPasswordHash
         try { await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"cuenta:" + correo}, 0))", ct); return tx; }
         catch { await tx.DisposeAsync(); throw; }
     }
-    public bool PasswordValida(CredencialCuentaEntity c, string password) => hasher.VerifyHashedPassword(c, c.PasswordHash, password) != PasswordVerificationResult.Failed;
+    public bool PasswordValida(CredencialCuentaEntity c, string password) => hasher.VerifyHashedPassword(c, c.PasswordHash,
+        password) != PasswordVerificationResult.Failed;
     public void CambiarPassword(CredencialCuentaEntity c, string password) => c.PasswordHash = hasher.HashPassword(c, password);
     public UsuarioEntity Crear(PersonaEntity persona, string correo, string rol, string password, bool temporal)
     {
@@ -110,7 +113,8 @@ public sealed class CredencialesCuentaService(TutoriaDbContext db, IPasswordHash
             await cola.CancelarRetos(email, "activacion", ahora, ct);
             var prueba = SeguridadCuenta.Aleatorio();
             db.RetosCorreo.Add(new() { Id = SeguridadCuenta.Aleatorio(), Correo = email, Rol = user.Rol, Proposito = "activacion",
-                UsuarioId = user.Id, PersonaId = user.PersonaId, VersionUsuario = user.Version, PruebaHash = SeguridadCuenta.Hash(prueba), Creado = ahora, Expira = ahora.AddMinutes(15) });
+                UsuarioId = user.Id, PersonaId = user.PersonaId, VersionUsuario = user.Version, PruebaHash = SeguridadCuenta.Hash(prueba),
+                    Creado = ahora, Expira = ahora.AddMinutes(15) });
             decision = new(Activacion: new(true, prueba, email, 900, user.Rol));
         }
         else if (user.EscuelaId.Length == 0) decision = new(PendienteVinculacion: true);

@@ -10,7 +10,7 @@ namespace TutoriaUNAS.Api.Controllers;
 [ApiController]
 [Route("api/access")]
 [Authorize(Policy = RoleNames.TutoringAccessPolicy)]
-public sealed class AccessController(TutoriaContext context) : ControllerBase
+public sealed class AccessController(ITutoriaContext context) : ControllerBase
 {
     [HttpGet("me")]
     [ProducesResponseType<CurrentIdentityDto>(StatusCodes.Status200OK)]

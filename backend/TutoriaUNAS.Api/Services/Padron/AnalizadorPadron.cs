@@ -245,7 +245,8 @@ public static partial class AnalizadorPadron
             var conocido = estudiantes.TryGetValue(cod, out var previo);
             var mismosDatos = conocido && previo.Estudiante.ApellidoPaterno == paterno && previo.Estudiante.ApellidoMaterno == materno &&
                 previo.Estudiante.Nombres == nombres && previo.Estudiante.Correo == correo && previo.Escuela == escuela &&
-                previo.Estudiante.EstadoFuente == estado && previo.Estudiante.PpaFuente == ppa && previo.Estudiante.TcaFuente == tca && previo.Estudiante.Telefono == celular;
+                previo.Estudiante.EstadoFuente == estado && previo.Estudiante.PpaFuente == ppa && previo.Estudiante.TcaFuente == tca
+                    && previo.Estudiante.Telefono == celular;
             var fuenteSemestre = Celda(cSem);
             var codCurso = Celda(cCurso);
             var nombreCurso = Celda(cNomCurso);
@@ -301,7 +302,8 @@ public static partial class AnalizadorPadron
 
             if (!cursos.TryGetValue((escuelaId, codCurso), out var curso))
             {
-                curso = new CursoPadron { Id = IdEstable("PAD-CUR-", escuelaId, codCurso), Codigo = codCurso, Nombre = nombreCurso, EscuelaId = escuelaId, Origen = origen };
+                curso = new CursoPadron { Id = IdEstable("PAD-CUR-", escuelaId, codCurso), Codigo = codCurso, Nombre = nombreCurso,
+                    EscuelaId = escuelaId, Origen = origen };
                 cursos[(escuelaId, codCurso)] = curso;
                 r.Cursos.Add(curso);
             }
@@ -331,9 +333,11 @@ public static partial class AnalizadorPadron
             };
             inscrito.HorariosOriginales.Add(original);
             var dia = original.Dia is [>= '1' and <= '7'] ? original.Dia[0] - '0' : 0;
-            int? duracion = original.Duracion.Length is > 0 and <= 2 && original.Duracion.All(char.IsAsciiDigit) ? int.Parse(original.Duracion, CultureInfo.InvariantCulture) : null;
+            int? duracion = original.Duracion.Length is > 0 and <= 2 && original.Duracion.All(char.IsAsciiDigit) ? int.Parse(original.Duracion,
+                CultureInfo.InvariantCulture) : null;
             if (dia == 0 || Bloque(original.Horas, duracion) is not { } bloque) { sinBloque++; continue; }   // queda su texto original en la matrícula
-            var hid = IdEstable("PAD-HOR-", sid, semestreFila, curso.Id, grupo, dia.ToString(CultureInfo.InvariantCulture), bloque.Inicio, bloque.Fin, original.CodigoAula, original.EsHoraTeorica);
+            var hid = IdEstable("PAD-HOR-", sid, semestreFila, curso.Id, grupo, dia.ToString(CultureInfo.InvariantCulture), bloque.Inicio, bloque.Fin,
+                original.CodigoAula, original.EsHoraTeorica);
             if (horarios.TryGetValue(hid, out var existente)) { existente.Origen.Filas!.Add(numero); repetidos++; continue; }
             var horario = new HorarioPadron
             {
@@ -364,15 +368,22 @@ public static partial class AnalizadorPadron
             resumen.SemestreFuente = SemestreFuente(semestre);
             var pestana = SemestreEnNombre().Match(hoja);
             if (pestana.Success && SemestreInterno(pestana.Value) != semestre)
-                r.Advertencias.Add($"La pestaña «{hoja}» dice {pestana.Value}, pero las filas traen el código {resumen.SemestreFuente}. Se usa el de las filas: {semestre}.");
+                r.Advertencias.Add($"La pestaña «{hoja}» dice {pestana.Value}, pero las filas traen el código {resumen.SemestreFuente}. Se usa el de "
+                    + $"las filas: {semestre}.");
         }
-        if (resumen.FilasAlumnosExcluidas > 0) r.Advertencias.Add($"{resumen.FilasAlumnosExcluidas} filas de alumnos no se importan (ver el detalle de filas excluidas).");
-        if (escuelas.Nuevas.Count > 0) r.Advertencias.Add("Se crearán escuelas nuevas en el catálogo (sin facultad asignada): " + string.Join(", ", escuelas.Nuevas) + ".");
-        if (contradicciones > 0) r.Advertencias.Add($"{contradicciones} filas traen datos personales distintos a los de otra fila del mismo alumno; se conservaron los de la primera.");
-        if (cursosContradictorios > 0) r.Advertencias.Add($"{cursosContradictorios} filas nombran distinto a un curso ya registrado con el mismo código; se conservó el primer nombre.");
+        if (resumen.FilasAlumnosExcluidas > 0) r.Advertencias.Add($"{resumen.FilasAlumnosExcluidas} filas de alumnos no se importan (ver el detalle "
+            + "de filas excluidas).");
+        if (escuelas.Nuevas.Count > 0) r.Advertencias.Add("Se crearán escuelas nuevas en el catálogo (sin facultad asignada): " + string.Join(", ",
+            escuelas.Nuevas) + ".");
+        if (contradicciones > 0) r.Advertencias.Add($"{contradicciones} filas traen datos personales distintos a los de otra fila del mismo alumno; "
+            + "se conservaron los de la primera.");
+        if (cursosContradictorios > 0) r.Advertencias.Add($"{cursosContradictorios} filas nombran distinto a un curso ya registrado con el mismo "
+            + "código; se conservó el primer nombre.");
         if (numerosInvalidos > 0) r.Advertencias.Add($"{numerosInvalidos} alumnos tienen PPA o TCA fuera de rango o ilegibles; se dejaron como «Sin informar».");
-        if (otroDominio > 0) r.Advertencias.Add($"{otroDominio} alumnos tienen un correo fuera de @unas.edu.pe (por ejemplo {string.Join(", ", ejemplosDominio)}). Se importan tal como vienen; corrígelos en el Excel si es un error.");
-        if (sinBloque > 0) r.Advertencias.Add($"{sinBloque} filas de horario no tienen día u horas interpretables; se conservan con su texto original en la ficha del alumno, sin bloque en el calendario.");
+        if (otroDominio > 0) r.Advertencias.Add($"{otroDominio} alumnos tienen un correo fuera de @unas.edu.pe (por ejemplo "
+            + $"{string.Join(", ", ejemplosDominio)}). Se importan tal como vienen; corrígelos en el Excel si es un error.");
+        if (sinBloque > 0) r.Advertencias.Add($"{sinBloque} filas de horario no tienen día u horas interpretables; se conservan con su texto original "
+            + "en la ficha del alumno, sin bloque en el calendario.");
     }
 
     /// <summary>Motivo por el que una fila de alumno no se importa, o nulo si es válida. El orden de las reglas define el mensaje.</summary>
@@ -429,7 +440,8 @@ public static partial class AnalizadorPadron
                 var motivo = "No se define: " + string.Join(", ", problemas);
                 porMotivo[motivo] = porMotivo.GetValueOrDefault(motivo) + 1;
                 if (r.Excluidas.Count < MaxExcluidasEnDetalle)
-                    r.Excluidas.Add(new FilaExcluida("Docentes", numero, "Datos no definidos", $"{motivo} · {Texto(paterno + " " + materno + " " + nombres)}".Trim(' ', '·')));
+                    r.Excluidas.Add(new FilaExcluida("Docentes", numero, "Datos no definidos",
+                        $"{motivo} · {Texto(paterno + " " + materno + " " + nombres)}".Trim(' ', '·')));
                 continue;
             }
             var tid = IdEstable("PAD-DOC-", Normalizado(paterno), Normalizado(materno), Normalizado(nombres), Normalizado(departamento));

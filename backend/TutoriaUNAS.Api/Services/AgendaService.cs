@@ -8,7 +8,7 @@ using TutoriaUNAS.Api.Entities;
 
 namespace TutoriaUNAS.Api.Services;
 
-public sealed class AgendaService(TutoriaDbContext db, TutoriaContext context, CatalogoFormatos catalogo)
+public sealed class AgendaService(TutoriaDbContext db, ITutoriaContext context, CatalogoFormatos catalogo) : IAgendaService
 {
     public async Task<DisponibilidadTutoriaDto> Disponibilidad(ConsultarDisponibilidadDto request, CancellationToken ct)
     {
@@ -16,7 +16,8 @@ public sealed class AgendaService(TutoriaDbContext db, TutoriaContext context, C
         TutoriaError.Exigir(actor.Rol == "tutor", "Solo el docente tutor consulta disponibilidad de sus convocados.", 403);
         TutoriaError.Exigir(DateOnly.TryParseExact(request.Fecha, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha) &&
             fecha.Year is >= 1900 and <= 9998, "Elige una fecha válida.");
-        TutoriaError.Exigir(request.Estudiantes is { Length: > 0 and <= 100 } && request.Estudiantes.Distinct().Count() == request.Estudiantes.Length, "Selecciona los participantes sin duplicados.");
+        TutoriaError.Exigir(request.Estudiantes is { Length: > 0 and <= 100 } && request.Estudiantes.Distinct().Count() == request.Estudiantes.Length,
+            "Selecciona los participantes sin duplicados.");
         var periodo = await context.Periodo(actor, ct);
         await Participantes(db, actor, request.Estudiantes!, periodo.SemestreId, ct);
         var lunes = fecha.AddDays(1 - DiaSemana(fecha));
@@ -32,21 +33,29 @@ public sealed class AgendaService(TutoriaDbContext db, TutoriaContext context, C
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         return JsonDatos.Dto(s);
     }
-    public static async Task<SesionEntity> ProgramarInterno(TutoriaDbContext db, TutoriaContext context, ActorTutoria actor, ProgramarSesionDto r, string semestre, CancellationToken ct, string? reemplazaId = null)
+    public static async Task<SesionEntity> ProgramarInterno(TutoriaDbContext db, ITutoriaContext context, ActorTutoria actor, ProgramarSesionDto r,
+        string semestre, CancellationToken ct, string? reemplazaId = null)
     {
         TutoriaError.Exigir(actor.Rol == "tutor", "Solo el docente tutor puede programar sesiones.", 403);
         await context.ExigirPeriodoAbierto(actor, ct);
         TutoriaError.Exigir(r.Tipo is "individual" or "grupal" && r.Modalidad is "presencial" or "virtual" or "mixta", "Tipo o modalidad inválidos.");
         TutoriaError.Exigir(DateOnly.TryParseExact(r.Fecha, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha) &&
             TimeOnly.TryParseExact(r.HoraInicio, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) &&
-            TimeOnly.TryParseExact(r.HoraFin, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) && string.CompareOrdinal(r.HoraFin, r.HoraInicio) > 0, "Fecha u horario inválidos.");
+            TimeOnly.TryParseExact(r.HoraFin, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) && string.CompareOrdinal(r.HoraFin,
+                r.HoraInicio) > 0,
+                "Fecha u horario inválidos.");
         var inicio = DateTimeOffset.ParseExact($"{r.Fecha}T{r.HoraInicio}:00-05:00", "yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
         TutoriaError.Exigir(inicio > context.Ahora, "Programa una fecha y hora futuras.");
-        TutoriaError.Exigir(!string.IsNullOrWhiteSpace(r.Lugar) && r.Lugar.Length <= 300 && !string.IsNullOrWhiteSpace(r.Tema) && r.Tema.Length <= 200 && !string.IsNullOrWhiteSpace(r.Objetivo) && r.Objetivo.Length <= 2000, "Completa el lugar, tema y objetivo de la sesión.");
+        TutoriaError.Exigir(!string.IsNullOrWhiteSpace(r.Lugar) && r.Lugar.Length <= 300 && !string.IsNullOrWhiteSpace(r.Tema) && r.Tema.Length <= 200
+            && !string.IsNullOrWhiteSpace(r.Objetivo) && r.Objetivo.Length <= 2000,
+            "Completa el lugar, tema y objetivo de la sesión.");
         TutoriaError.Exigir(r.Modalidad != "virtual" ||
-            (Uri.TryCreate(r.Lugar.Trim(), UriKind.Absolute, out var enlace) && enlace.Scheme is "https" or "http" && enlace.Host.Length > 0 && enlace.UserInfo.Length == 0),
+            (Uri.TryCreate(r.Lugar.Trim(), UriKind.Absolute,
+                out var enlace) && enlace.Scheme is "https" or "http" && enlace.Host.Length > 0 && enlace.UserInfo.Length == 0),
             "Escribe el enlace completo de la sesión virtual (https://…).");
-        TutoriaError.Exigir(r.Estudiantes is { Length: > 0 and <= 100 } && r.Estudiantes.Distinct().Count() == r.Estudiantes.Length && (r.Tipo == "individual" ? r.Estudiantes.Length == 1 : r.Estudiantes.Length >= 2), "Selecciona los participantes sin duplicados.");
+        TutoriaError.Exigir(r.Estudiantes is { Length: > 0 and <= 100 } && r.Estudiantes.Distinct().Count() == r.Estudiantes.Length
+            && (r.Tipo == "individual" ? r.Estudiantes.Length == 1 : r.Estudiantes.Length >= 2),
+            "Selecciona los participantes sin duplicados.");
         // Serializa las convocatorias del mismo tutor, incluso desde dos procesos de la API.
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({actor.Id}, 0))", ct);
         await Participantes(db, actor, r.Estudiantes!, semestre, ct);
@@ -59,9 +68,26 @@ public sealed class AgendaService(TutoriaDbContext db, TutoriaContext context, C
                 "clase-tutor" => "El horario coincide con una clase del tutor.",
                 _ => "El tutor o un estudiante ya tiene otra sesión en ese horario."
             });
-        var nueva = new SesionEntity { Id = "SES-" + Guid.NewGuid(), TutorId = actor.Id, EscuelaId = actor.EscuelaId, SemestreId = semestre, Tipo = r.Tipo, Fecha = r.Fecha, HoraInicio = r.HoraInicio, HoraFin = r.HoraFin, FinUtc = DateTimeOffset.Parse($"{r.Fecha}T{r.HoraFin}:00-05:00", CultureInfo.InvariantCulture).ToUniversalTime(), Modalidad = r.Modalidad, Lugar = r.Lugar.Trim(), Tema = r.Tema.Trim(), Objetivo = r.Objetivo.Trim(), Asistentes = r.Estudiantes.Select(id => new AsistenciaEntity { EstudianteId = id, Observacion = "Asistencia pendiente de registro" }).ToList() };
+        var nueva = new SesionEntity
+        {
+            Id = "SES-" + Guid.NewGuid(),
+            TutorId = actor.Id,
+            EscuelaId = actor.EscuelaId,
+            SemestreId = semestre,
+            Tipo = r.Tipo,
+            Fecha = r.Fecha,
+            HoraInicio = r.HoraInicio,
+            HoraFin = r.HoraFin,
+            FinUtc = DateTimeOffset.Parse($"{r.Fecha}T{r.HoraFin}:00-05:00", CultureInfo.InvariantCulture).ToUniversalTime(),
+            Modalidad = r.Modalidad,
+            Lugar = r.Lugar.Trim(),
+            Tema = r.Tema.Trim(),
+            Objetivo = r.Objetivo.Trim(),
+            Asistentes = r.Estudiantes.Select(id => new AsistenciaEntity { EstudianteId = id, Observacion = "Asistencia pendiente de registro" }).ToList(),
+        };
         db.Sesiones.Add(nueva); context.Auditar(actor, "programar-sesion", nueva.Id, nueva.Version);
-        await ComunicacionService.Notificar(db, context, actor.EscuelaId, r.Estudiantes!, "estudiante", "sesion-programada:" + nueva.Id, "sesion", "Nueva sesión de tutoría", $"{nueva.Tema} · {nueva.Fecha} {nueva.HoraInicio}", "/estudiante/sesiones", ct);
+        await ComunicacionService.Notificar(db, context, actor.EscuelaId, r.Estudiantes!, "estudiante", "sesion-programada:" + nueva.Id, "sesion",
+            "Nueva sesión de tutoría", $"{nueva.Tema} · {nueva.Fecha} {nueva.HoraInicio}", "/estudiante/sesiones", ct);
         return nueva;
     }
 
@@ -117,18 +143,32 @@ public sealed class AgendaService(TutoriaDbContext db, TutoriaContext context, C
         TutoriaError.Exigir(actor.Rol == "tutor", "Solo el tutor confirma la asistencia.", 403);
         await context.ExigirPeriodoAbierto(actor, ct);
         await using var tx = await context.Transaccion(actor, ct);
-        var s = await db.Sesiones.Include(s => s.Asistentes).SingleOrDefaultAsync(s => s.Id == id && s.TutorId == actor.Id && s.EscuelaId == actor.EscuelaId, ct) ?? throw new TutoriaError(404, "Sesión no disponible.");
+        var s = await db.Sesiones.Include(s => s.Asistentes).SingleOrDefaultAsync(s => s.Id == id && s.TutorId == actor.Id && s.EscuelaId == actor.EscuelaId,
+            ct) ?? throw new TutoriaError(404, "Sesión no disponible.");
         TutoriaError.Exigir(s.SemestreId == (await context.Periodo(actor, ct)).SemestreId, "La sesión pertenece a un semestre anterior.", 409);
         TutoriaContext.Version(request.Version, s.Version);
         TutoriaError.Exigir(s.Estado is "programada" or "realizada" && s.FinUtc <= context.Ahora, "Registra la asistencia después de finalizar la sesión.", 409);
         TutoriaError.Exigir(request.Mensaje.Length <= 2000 && request.TipoTutoria is "Académica" or "Personal" or "Social", "Acuerdo o tipo de tutoría inválido.");
         if (request.Evidencia is not null) await GuardarEvidencia(s, request.Evidencia, ct);
-        TutoriaError.Exigir(request.Asistentes is not null && request.Asistentes.Length == s.Asistentes.Count && request.Asistentes.All(a => a is not null) && request.Asistentes.Select(a => a.EstudianteId).Distinct().Count() == s.Asistentes.Count && request.Asistentes.All(a => s.Asistentes.Any(original => original.EstudianteId == a.EstudianteId) && a.Estado is "asistio" or "tarde" or "falto" or "justificado" && (a.HoraRegistro is null || TimeOnly.TryParseExact(a.HoraRegistro, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) && (a.Observacion?.Length ?? 0) <= 1000), "La lista debe incluir una sola vez a cada participante convocado.");
+        TutoriaError.Exigir(
+            request.Asistentes is not null &&
+            request.Asistentes.Length == s.Asistentes.Count &&
+            request.Asistentes.All(a => a is not null) &&
+            request.Asistentes.Select(a => a.EstudianteId).Distinct().Count() == s.Asistentes.Count &&
+            request.Asistentes.All(a =>
+                s.Asistentes.Any(original => original.EstudianteId == a.EstudianteId) &&
+                a.Estado is "asistio" or "tarde" or "falto" or "justificado" &&
+                (a.HoraRegistro is null || TimeOnly.TryParseExact(a.HoraRegistro, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) &&
+                (a.Observacion?.Length ?? 0) <= 1000),
+            "La lista debe incluir una sola vez a cada participante convocado.");
         var ids = s.Asistentes.Select(a => a.EstudianteId).ToArray();
         var participantes = await Participantes(db, actor, ids, s.SemestreId, ct);
         var ausentes = request.Asistentes!.Where(a => a.Estado is "falto" or "justificado").Select(a => a.EstudianteId).ToArray();
         if (ausentes.Length > 0)
-            TutoriaError.Exigir(!await db.Instrumentos.AnyAsync(d => d.SesionId == id && ausentes.Contains(d.EstudianteId!) && (d.Formato == "F10" || d.Formato == "F11") && (d.Estado == "enviado" || d.Estado == "aprobado"), ct), "Hay una evaluación enviada; su asistencia requiere una revisión institucional antes de modificarla.", 409);
+            TutoriaError.Exigir(!await db.Instrumentos.AnyAsync(d => d.SesionId == id && ausentes.Contains(d.EstudianteId!)
+                && (d.Formato == "F10" || d.Formato == "F11") && (d.Estado == "enviado" || d.Estado == "aprobado"),
+                ct),
+                "Hay una evaluación enviada; su asistencia requiere una revisión institucional antes de modificarla.", 409);
         var convocados = s.Asistentes.ToDictionary(a => a.EstudianteId);
         foreach (var a in request.Asistentes!)
         {
@@ -139,27 +179,35 @@ public sealed class AgendaService(TutoriaDbContext db, TutoriaContext context, C
         if (!string.IsNullOrWhiteSpace(request.Mensaje))
         {
             var acuerdos = JsonDatos.Leer<List<Dictionary<string, object?>>>(s.AcuerdosJson);
-            acuerdos.Add(new() { ["id"] = Guid.NewGuid().ToString(), ["descripcion"] = request.Mensaje.Trim(), ["responsable"] = "ambos", ["fechaCompromiso"] = null, ["estado"] = "pendiente" });
+            acuerdos.Add(new() { ["id"] = Guid.NewGuid().ToString(), ["descripcion"] = request.Mensaje.Trim(), ["responsable"] = "ambos",
+                ["fechaCompromiso"] = null, ["estado"] = "pendiente" });
             s.AcuerdosJson = JsonDatos.Serializar(acuerdos);
         }
         var fid = "INST-ASISTENCIA-" + s.Id;
         var f = await db.Instrumentos.FindAsync([fid], ct);
         TutoriaError.Exigir(f?.Estado != "aprobado", "El formato de asistencia ya fue aprobado. Solicita su revisión antes de modificarlo.", 409);
-        if (f is null) { f = DocumentosService.Nuevo(fid, s.Tipo == "individual" ? "F06" : "F07", s.TutorId, s.EscuelaId, s.SemestreId, null, context.Ahora, s.Id); db.Instrumentos.Add(f); }
+        if (f is null) { f = DocumentosService.Nuevo(fid, s.Tipo == "individual" ? "F06" : "F07", s.TutorId, s.EscuelaId, s.SemestreId, null,
+            context.Ahora, s.Id); db.Instrumentos.Add(f); }
         var filas = new List<Dictionary<string, string>>();
         foreach (var a in s.Asistentes.Where(a => a.Estado is "asistio" or "tarde"))
         {
             var (e, grupo) = participantes[a.EstudianteId];
-            filas.Add(new() { ["estudianteId"] = e.Id, ["nombre"] = DocumentosService.Nombre(e), ["ciclo"] = e.Ciclo?.ToString(CultureInfo.InvariantCulture) ?? "", ["grupo"] = grupo, ["tipo"] = request.TipoTutoria });
+            filas.Add(new() { ["estudianteId"] = e.Id, ["nombre"] = DocumentosService.Nombre(e),
+                ["ciclo"] = e.Ciclo?.ToString(CultureInfo.InvariantCulture) ?? "", ["grupo"] = grupo, ["tipo"] = request.TipoTutoria });
         }
         var respuestas = JsonDatos.Leer<Dictionary<string, string>>(f.RespuestasJson);
-        foreach (var (campo, valor) in new Dictionary<string, string> { ["nombreTutor"] = actor.Dto.Name, ["fecha"] = s.Fecha, ["horaInicio"] = s.HoraInicio, ["horaFin"] = s.HoraFin, ["tema"] = s.Tema, ["grupo"] = string.Join(", ", filas.Select(f => f["grupo"]).Distinct()), ["asistentes"] = JsonDatos.Serializar(filas) }) respuestas[campo] = valor;
+        foreach (var (campo, valor) in new Dictionary<string, string> { ["nombreTutor"] = actor.Dto.Name, ["fecha"] = s.Fecha,
+            ["horaInicio"] = s.HoraInicio, ["horaFin"] = s.HoraFin, ["tema"] = s.Tema,
+            ["grupo"] = string.Join(", ", filas.Select(f => f["grupo"]).Distinct()),
+            ["asistentes"] = JsonDatos.Serializar(filas) }) respuestas[campo] = valor;
         f.RespuestasJson = JsonDatos.Serializar(respuestas);
         await CompletarFormatoAsistencia(f, ct);
         s.InstrumentoId = fid;
         context.Auditar(actor, "confirmar-asistencia", s.Id, s.Version);
         context.Auditar(actor, "generar-formato-asistencia", fid, f.Version);
-        await ComunicacionService.Notificar(db, context, actor.EscuelaId, s.Asistentes.Select(a => a.EstudianteId).ToArray(), "estudiante", $"asistencia:{s.Id}:{s.Version}", "sesion", "Asistencia registrada", "Tu tutor confirmó la asistencia. Consulta el registro y la evaluación de esta sesión.", "/estudiante/instrumentos?sesion=" + s.Id, ct);
+        await ComunicacionService.Notificar(db, context, actor.EscuelaId, s.Asistentes.Select(a => a.EstudianteId).ToArray(), "estudiante",
+            $"asistencia:{s.Id}:{s.Version}", "sesion", "Asistencia registrada",
+            "Tu tutor confirmó la asistencia. Consulta el registro y la evaluación de esta sesión.", "/estudiante/instrumentos?sesion=" + s.Id, ct);
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         return JsonDatos.Dto(s, incluirEvidencia: true);
     }
@@ -239,17 +287,24 @@ public sealed class AgendaService(TutoriaDbContext db, TutoriaContext context, C
     {
         var actor = await context.Actor(ct); await using var tx = await context.Transaccion(actor, ct);
         await context.ExigirPeriodoAbierto(actor, ct);
-        var s = await db.Sesiones.Include(s => s.Asistentes).SingleOrDefaultAsync(s => s.Id == id && s.TutorId == actor.Id && s.EscuelaId == actor.EscuelaId, ct) ?? throw new TutoriaError(404, "Sesión no disponible.");
+        var s = await db.Sesiones.Include(s => s.Asistentes).SingleOrDefaultAsync(s => s.Id == id && s.TutorId == actor.Id && s.EscuelaId == actor.EscuelaId,
+            ct) ?? throw new TutoriaError(404, "Sesión no disponible.");
         TutoriaError.Exigir(s.SemestreId == (await context.Periodo(actor, ct)).SemestreId, "La convocatoria pertenece a un semestre anterior.", 409);
         TutoriaContext.Version(r.Version, s.Version);
         TutoriaError.Exigir(s.Estado == "programada" && !s.AsistenciaConfirmada, "Solo puedes cancelar o reprogramar una sesión sin asistencia confirmada.", 409);
         TutoriaError.Exigir(r.Accion is "cancelar" or "reprogramar" && r.Motivo.Trim().Length is >= 3 and <= 1000, "Indica la acción y su motivo.");
         s.Estado = r.Accion == "cancelar" ? "cancelada" : "reprogramada"; s.Version++;
         SesionEntity? nueva = null;
-        if (r.Accion == "reprogramar") nueva = await ProgramarInterno(db, context, actor, new(s.Tipo, r.Fecha ?? "", r.HoraInicio ?? "", r.HoraFin ?? "", s.Modalidad, s.Lugar, s.Tema, s.Objetivo, s.Asistentes.Select(a => a.EstudianteId).ToArray()), s.SemestreId, ct, s.Id);
-        var acuerdos = JsonDatos.Leer<List<object>>(s.AcuerdosJson); acuerdos.Add(new { id = Guid.NewGuid().ToString(), descripcion = r.Motivo.Trim(), responsable = "tutor", fechaCompromiso = (string?)null, estado = "cumplido" }); s.AcuerdosJson = JsonDatos.Serializar(acuerdos);
+        if (r.Accion == "reprogramar") nueva = await ProgramarInterno(db, context, actor,
+            new(s.Tipo, r.Fecha ?? "", r.HoraInicio ?? "", r.HoraFin ?? "", s.Modalidad, s.Lugar, s.Tema, s.Objetivo,
+                s.Asistentes.Select(a => a.EstudianteId).ToArray()),
+            s.SemestreId, ct, s.Id);
+        var acuerdos = JsonDatos.Leer<List<object>>(s.AcuerdosJson); acuerdos.Add(new { id = Guid.NewGuid().ToString(), descripcion = r.Motivo.Trim(),
+            responsable = "tutor", fechaCompromiso = (string?)null, estado = "cumplido" }); s.AcuerdosJson = JsonDatos.Serializar(acuerdos);
         context.Auditar(actor, "sesion-" + s.Estado, s.Id, s.Version);
-        await ComunicacionService.Notificar(db, context, actor.EscuelaId, s.Asistentes.Select(a => a.EstudianteId).ToArray(), "estudiante", $"estado-sesion:{s.Id}:{s.Version}", "sesion", "Sesión " + s.Estado, "Se actualizó la convocatoria de tutoría. Consulta los acuerdos.", "/estudiante/sesiones", ct);
+        await ComunicacionService.Notificar(db, context, actor.EscuelaId, s.Asistentes.Select(a => a.EstudianteId).ToArray(), "estudiante",
+            $"estado-sesion:{s.Id}:{s.Version}", "sesion", "Sesión " + s.Estado, "Se actualizó la convocatoria de tutoría. Consulta los acuerdos.",
+            "/estudiante/sesiones", ct);
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         return new { sesion = JsonDatos.Dto(s), nueva = nueva is null ? null : JsonDatos.Dto(nueva) };
     }

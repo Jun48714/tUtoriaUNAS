@@ -41,7 +41,8 @@ public sealed class GraphTokenCache
 }
 
 /// <summary>Envío por Microsoft Graph (client credentials). Sin SMTP ni autenticación básica.</summary>
-public sealed class GraphCuentaSender(IHttpClientFactory httpFactory, IOptions<GraphCuentaOptions> options, GraphTokenCache cache, TimeProvider clock) : ICorreoCuentaSender
+public sealed class GraphCuentaSender(IHttpClientFactory httpFactory, IOptions<GraphCuentaOptions> options, GraphTokenCache cache,
+    TimeProvider clock) : ICorreoCuentaSender
 {
     public Task Enviar(string destinatario, string asunto, string contenido, CancellationToken ct) => Enviar(destinatario, asunto, contenido, null, ct);
     public async Task Enviar(string destinatario, string asunto, string contenido, CorreoHtml? html, CancellationToken ct)

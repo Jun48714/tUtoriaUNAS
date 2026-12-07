@@ -10,7 +10,8 @@ namespace TutoriaUNAS.Api.Controllers;
 
 [ApiController, Route("api"), Authorize(Policy = RoleNames.TutoringAccessPolicy), RequestSizeLimit(256_000)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class TutoriaController(EstadoTutoriaService estado, AgendaService agenda, DocumentosService documentos, TutoriaContext context, TutoriaDbContext db) : ControllerBase
+public sealed class TutoriaController(IEstadoTutoriaService estado, IAgendaService agenda, IDocumentosService documentos, ITutoriaContext context,
+    TutoriaDbContext db) : ControllerBase
 {
     [HttpGet("tutoria/estado")]
     [RequierePermiso("portal", "ver")]
@@ -46,7 +47,8 @@ public sealed class TutoriaController(EstadoTutoriaService estado, AgendaService
     [RequierePermiso("formularios", "editar")]
     public Task<InstrumentoDto> Guardar(string id, GuardarInstrumentoDto input, CancellationToken ct) => documentos.Guardar(id, input, ct);
     [HttpDelete("formularios/{id}"), RequierePermiso("formularios", "eliminar")]
-    public async Task<IActionResult> Eliminar(string id, [FromQuery] int version, CancellationToken ct) { await documentos.Eliminar(id, version, ct); return NoContent(); }
+    public async Task<IActionResult> Eliminar(string id, [FromQuery] int version,
+        CancellationToken ct) { await documentos.Eliminar(id, version, ct); return NoContent(); }
     [HttpPost("formularios/{id}/revision")]
     [RequierePermiso("formularios", "revisar")]
     public Task<InstrumentoDto> Revisar(string id, RevisarInstrumentoDto input, CancellationToken ct) => documentos.Revisar(id, input, ct);

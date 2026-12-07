@@ -15,7 +15,7 @@ namespace TutoriaUNAS.Api.Controllers;
 [ApiController, Route("api/padron"), Authorize(Policy = RoleNames.TutoringAccessPolicy)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [RequierePermiso("integraciones", "ver")]
-public sealed class PadronController(TutoriaDbContext db, TutoriaContext context) : ControllerBase
+public sealed class PadronController(TutoriaDbContext db, ITutoriaContext context) : ControllerBase
 {
     // El padrón importado cambia poco (solo al reimportar): se analiza y ordena una
     // vez por proceso y se revalida con un sello barato (conteo, último Id y suma de
@@ -35,7 +35,8 @@ public sealed class PadronController(TutoriaDbContext db, TutoriaContext context
         [FromQuery] string escuelaId = "", [FromQuery] int pagina = 1, CancellationToken ct = default)
     {
         var actor = await ExigirCoordinacion(ct);
-        TutoriaError.Exigir(tipo is "estudiante" or "tutor" && buscar.Length <= 150 && escuelaId.Length <= 80 && pagina is > 0 and <= 10000, "Filtros de padrón inválidos.");
+        TutoriaError.Exigir(tipo is "estudiante" or "tutor" && buscar.Length <= 150 && escuelaId.Length <= 80 && pagina is > 0 and <= 10000,
+            "Filtros de padrón inválidos.");
         if (!actor.AdminInstitucional)
         {
             TutoriaError.Exigir(escuelaId == "" || escuelaId == actor.EscuelaId, "La escuela solicitada está fuera de tu ámbito.", 403);
@@ -100,7 +101,8 @@ public sealed class PadronController(TutoriaDbContext db, TutoriaContext context
         return new { persona = datosPersona, matriculas = matriculasLeidas.Select(datos => {
             var inscritos = datos["cursos"].EnumerateArray().Select(c => {
                 var curso = c.Deserialize<Dictionary<string, object?>>(JsonDatos.Options)!;
-                if (mapa.TryGetValue(c.GetProperty("cursoId").GetString()!, out var catalogo)) { curso["codigo"] = catalogo.GetProperty("codigo"); curso["nombre"] = catalogo.GetProperty("nombre"); }
+                if (mapa.TryGetValue(c.GetProperty("cursoId").GetString()!,
+                    out var catalogo)) { curso["codigo"] = catalogo.GetProperty("codigo"); curso["nombre"] = catalogo.GetProperty("nombre"); }
                 return curso;
             }).ToArray();
             return new { semestreId = datos["semestreId"], estado = datos["estado"], cursos = inscritos };

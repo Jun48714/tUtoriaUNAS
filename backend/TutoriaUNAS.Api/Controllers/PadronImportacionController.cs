@@ -11,7 +11,7 @@ namespace TutoriaUNAS.Api.Controllers;
 [ApiController, Route("api/padron/importar"), Authorize(Policy = RoleNames.TutoringAccessPolicy)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [RequierePermiso("integraciones", "editar")]
-public sealed class PadronImportacionController(ImportadorPadronService importador, TutoriaContext context) : ControllerBase
+public sealed class PadronImportacionController(IImportadorPadronService importador, ITutoriaContext context) : ControllerBase
 {
     private const long MaxBytes = 30_000_000;
 

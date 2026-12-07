@@ -6,12 +6,14 @@ using TutoriaUNAS.Api.Entities;
 
 namespace TutoriaUNAS.Api.Services;
 
-public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext context, CatalogoFormatos catalogo)
+public sealed class DocumentosService(TutoriaDbContext db, ITutoriaContext context, CatalogoFormatos catalogo) : IDocumentosService
 {
     public static string IdEntrevista(AsignacionEntity a, int ciclo) => $"INST-{EtapasTutoria.FormatoEntrevistaInicial(ciclo)}-{a.SemestreId}-{a.EstudianteId}";
     public static string IdEvaluacion(SesionEntity s, string estudiante) => $"INST-{(s.Tipo == "individual" ? "F10" : "F11")}-{s.Id}-{estudiante}";
-    public static InstrumentoEntity Nuevo(string id, string formato, string tutor, string escuela, string semestre, string? estudiante, DateTimeOffset ahora, string? sesion = null) => new()
-    { Id = id, Formato = formato, TutorId = tutor, EscuelaId = escuela, SemestreId = semestre, EstudianteId = estudiante, SesionId = sesion, Creado = ahora, Actualizado = ahora };
+    public static InstrumentoEntity Nuevo(string id, string formato, string tutor, string escuela, string semestre, string? estudiante,
+        DateTimeOffset ahora, string? sesion = null) => new()
+    { Id = id, Formato = formato, TutorId = tutor, EscuelaId = escuela, SemestreId = semestre, EstudianteId = estudiante, SesionId = sesion,
+        Creado = ahora, Actualizado = ahora };
 
     public async Task<InstrumentoDto> Crear(CrearInstrumentoDto request, CancellationToken ct)
     {
@@ -22,7 +24,8 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         await context.ExigirPeriodoAbierto(actor, ct);
         var kind = catalogo.Actor(request.Formato);
         TutoriaError.Exigir(kind.Length > 0, "Formato desconocido.");
-        TutoriaError.Exigir((kind == "tutor" && actor.Rol == "tutor") || (kind == "equipo-tutores" && actor.Rol == "coordinacion"), "Este formato corresponde a otro responsable.", 403);
+        TutoriaError.Exigir((kind == "tutor" && actor.Rol == "tutor") || (kind == "equipo-tutores" && actor.Rol == "coordinacion"),
+            "Este formato corresponde a otro responsable.", 403);
         TutoriaError.Exigir(request.Formato is not ("F06" or "F07"), "El formato de asistencia se genera al finalizar la sesión y confirmar sus participantes.", 409);
         string? estudianteId = null;
         if (request.Formato is "F08" or "F12")
@@ -31,7 +34,10 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
             await context.Asignacion(actor, request.EstudianteId!, periodo.SemestreId, ct);
             estudianteId = request.EstudianteId;
         }
-        var id = request.Formato is "F01" or "F02" or "F09" ? $"INST-{request.Formato}-{periodo.SemestreId}-{(request.Formato == "F01" ? actor.EscuelaId : actor.Id)}" : $"INST-{request.Formato}-{Guid.NewGuid()}";
+        var esUnicoPorPeriodo = request.Formato is "F01" or "F02" or "F09";
+        var id = esUnicoPorPeriodo
+            ? $"INST-{request.Formato}-{periodo.SemestreId}-{(request.Formato == "F01" ? actor.EscuelaId : actor.Id)}"
+            : $"INST-{request.Formato}-{Guid.NewGuid()}";
         var existente = await db.Instrumentos.FindAsync([id], ct);
         if (existente is not null) return JsonDatos.Dto(existente);
         var doc = Nuevo(id, request.Formato, actor.Id, actor.EscuelaId, periodo.SemestreId, estudianteId, context.Ahora);
@@ -47,7 +53,8 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
     // por solicitud en lugar de una consulta SQL por formulario o por sesión.
     private Dictionary<string, object?>? lectura;
     private HashSet<(string Estudiante, string Semestre)>? asignadosTutor;
-    public async Task PrepararLecturaMasiva(ActorTutoria actor, IEnumerable<SesionEntity> sesiones, CancellationToken ct, IEnumerable<AsignacionEntity>? asignacionesActivas = null)
+    public async Task PrepararLecturaMasiva(ActorTutoria actor, IEnumerable<SesionEntity> sesiones, CancellationToken ct,
+        IEnumerable<AsignacionEntity>? asignacionesActivas = null)
     {
         lectura = sesiones.ToDictionary(s => "ses|" + s.Id, s => (object?)s);
         if (actor.Rol == "tutor")
@@ -82,9 +89,11 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         var doc = await db.Instrumentos.FindAsync([id], ct);
         if (doc is null && actor.Rol == "estudiante")
         {
-            var sesiones = await db.Sesiones.Include(s => s.Asistentes).Where(s => s.EscuelaId == actor.EscuelaId && s.Asistentes.Any(a => a.EstudianteId == actor.Id)).ToListAsync(ct);
+            var sesiones = await db.Sesiones.Include(s => s.Asistentes).Where(s => s.EscuelaId == actor.EscuelaId
+                && s.Asistentes.Any(a => a.EstudianteId == actor.Id)).ToListAsync(ct);
             var sesion = sesiones.FirstOrDefault(s => IdEvaluacion(s, actor.Id) == id);
-            if (sesion is not null) doc = Nuevo(id, sesion.Tipo == "individual" ? "F10" : "F11", sesion.TutorId, sesion.EscuelaId, sesion.SemestreId, actor.Id, context.Ahora, sesion.Id);
+            if (sesion is not null) doc = Nuevo(id, sesion.Tipo == "individual" ? "F10" : "F11", sesion.TutorId, sesion.EscuelaId, sesion.SemestreId,
+                actor.Id, context.Ahora, sesion.Id);
         }
         if (doc is null || !await PuedeLeer(actor, doc, ct)) throw new TutoriaError(404, "Formulario no disponible.");
         // La consulta institucional abarca solo escuelas con periodo activo, igual que el estado y la consolidación.
@@ -138,7 +147,8 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
             .GroupBy(m => string.IsNullOrWhiteSpace(m) ? "Sin clasificar" : m)
             .Select(g => new InformeMotivoDto(g.Key, g.Count())).OrderBy(m => m.Motivo, StringComparer.Ordinal).ToArray();
         var cobertura = Enumerable.Range(1, 12).Select(n => $"F{n:00}")
-            .Select(formato => new InformeCoberturaDto(formato, enviados.Count(d => d.Formato == formato), enviados.Count(d => d.Formato == formato && d.Estado == "aprobado")))
+            .Select(formato => new InformeCoberturaDto(formato, enviados.Count(d => d.Formato == formato),
+                enviados.Count(d => d.Formato == formato && d.Estado == "aprobado")))
             .ToArray();
         var reportes = enviados.Where(d => d.Formato == "F02").ToArray();
         var fuentes = (informe.Formato == "F01" ? reportes : atenciones)
@@ -183,7 +193,9 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         if (request.VersionFormato is { } esperada) TutoriaContext.Version(esperada, revisionFormato);
         var kind = catalogo.Actor(d.Formato);
         await context.ExigirPeriodoAbierto(actor, ct);
-        TutoriaError.Exigir(kind == "tutorado" ? actor.Rol == "estudiante" && d.EstudianteId == actor.Id : kind == "tutor" ? actor.Rol == "tutor" && d.TutorId == actor.Id : actor.Rol == "coordinacion", "Solo el responsable puede escribir este formulario.", 403);
+        TutoriaError.Exigir(kind == "tutorado" ? actor.Rol == "estudiante" && d.EstudianteId == actor.Id : kind == "tutor" ? actor.Rol == "tutor"
+            && d.TutorId == actor.Id : actor.Rol == "coordinacion",
+            "Solo el responsable puede escribir este formulario.", 403);
         TutoriaContext.Version(request.Version, d.Version);
         TutoriaError.Exigir(d.Estado is not ("enviado" or "aprobado"), "El formulario ya fue enviado. Solo se vuelve a habilitar si es observado.", 409);
         TutoriaError.Exigir(d.Formato is not ("F06" or "F07") || catalogo.TieneCamposAdicionales(d.Formato), "Corrige la asistencia desde la sesión asociada.", 409);
@@ -203,8 +215,10 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         {
             var s = await db.Sesiones.Include(s => s.Asistentes).SingleAsync(s => s.Id == d.SesionId, ct);
             var presente = s.Asistentes.SingleOrDefault(a => a.EstudianteId == actor.Id);
-            TutoriaError.Exigir(s.Estado == "realizada" && s.AsistenciaConfirmada && s.FinUtc <= context.Ahora && presente?.Estado is "asistio" or "tarde", "Debes asistir a una sesión finalizada y contar con la confirmación de tu tutor antes de responder.", 409);
-            TutoriaError.Exigir(d.Id == IdEvaluacion(s, actor.Id) && d.Formato == (s.Tipo == "individual" ? "F10" : "F11") && d.TutorId == s.TutorId, "La evaluación no corresponde a esta sesión.");
+            TutoriaError.Exigir(s.Estado == "realizada" && s.AsistenciaConfirmada && s.FinUtc <= context.Ahora && presente?.Estado is "asistio" or "tarde",
+                "Debes asistir a una sesión finalizada y contar con la confirmación de tu tutor antes de responder.", 409);
+            TutoriaError.Exigir(d.Id == IdEvaluacion(s, actor.Id) && d.Formato == (s.Tipo == "individual" ? "F10" : "F11") && d.TutorId == s.TutorId,
+                "La evaluación no corresponde a esta sesión.");
         }
         if (request.Enviar)
         {
@@ -232,7 +246,15 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         if (d.Formato is "F03" or "F04" or "F05") await Recordar(d, values, ct);
         context.Auditar(actor, request.Enviar ? "enviar-formulario" : "guardar-borrador", d.Id, d.Version);
         if (request.Enviar)
-            await ComunicacionService.Notificar(db, context, actor.EscuelaId, actor.Rol == "estudiante" ? [d.TutorId] : [], actor.Rol == "estudiante" ? "tutor" : "coordinacion", $"formulario-enviado:{d.Id}:{d.Version}", "instrumento", "Formulario enviado", "Hay un formulario enviado disponible para tu revisión.", actor.Rol == "estudiante" ? "/tutor/instrumentos?bandeja=estudiantes" : "/coordinacion/revisiones", ct);
+        {
+            var envia = actor.Rol == "estudiante";
+            await ComunicacionService.Notificar(db, context, actor.EscuelaId,
+                envia ? [d.TutorId] : [],
+                envia ? "tutor" : "coordinacion",
+                $"formulario-enviado:{d.Id}:{d.Version}", "instrumento",
+                "Formulario enviado", "Hay un formulario enviado disponible para tu revisión.",
+                envia ? "/tutor/instrumentos?bandeja=estudiantes" : "/coordinacion/revisiones", ct);
+        }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return JsonDatos.Dto(d);
@@ -245,7 +267,8 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         var d = await Obtener(id, actor, true, ct); var p = await context.Periodo(actor, ct);
         TutoriaContext.Version(version, d.Version);
         TutoriaError.Exigir(actor.Rol == "tutor" && d.TutorId == actor.Id, "Solo el tutor responsable puede descartar el borrador.", 403);
-        TutoriaError.Exigir(d.Formato is "F08" or "F12" && d.Estado is "no-iniciado" or "borrador" && d.Enviado is null && d.SemestreId == p.SemestreId, "Solo se descartan borradores de atención o derivación sin envío previo.", 409);
+        TutoriaError.Exigir(d.Formato is "F08" or "F12" && d.Estado is "no-iniciado" or "borrador" && d.Enviado is null && d.SemestreId == p.SemestreId,
+            "Solo se descartan borradores de atención o derivación sin envío previo.", 409);
         await context.Asignacion(actor, d.EstudianteId!, d.SemestreId, ct);
         db.Instrumentos.Remove(d); context.Auditar(actor, "descartar-borrador", id, d.Version);
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
@@ -259,13 +282,17 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         var d = await Obtener(id, actor, false, ct);
         // Revisar también escribe: respeta el cierre del periodo de la escuela del documento.
         await context.ExigirPeriodoAbierto(actor, ct);
-        TutoriaError.Exigir(d.Formato is "F03" or "F04" or "F05" ? actor.Rol == "tutor" && d.TutorId == actor.Id : actor.Rol == "coordinacion" && d.Formato is not ("F10" or "F11"), "La revisión corresponde a otro responsable.", 403);
+        TutoriaError.Exigir(d.Formato is "F03" or "F04" or "F05" ? actor.Rol == "tutor" && d.TutorId == actor.Id : actor.Rol == "coordinacion"
+            && d.Formato is not ("F10" or "F11"),
+            "La revisión corresponde a otro responsable.", 403);
         TutoriaContext.Version(request.Version, d.Version);
         TutoriaError.Exigir(d.Estado == "enviado", "Solo se revisan formularios enviados.", 409);
         TutoriaError.Exigir(request.Decision is "aprobado" or "observado", "Decisión inválida.");
-        TutoriaError.Exigir(request.Comentario.Length <= 1000 && (request.Decision != "observado" || !string.IsNullOrWhiteSpace(request.Comentario)), "Explica qué debe corregirse.");
+        TutoriaError.Exigir(request.Comentario.Length <= 1000 && (request.Decision != "observado" || !string.IsNullOrWhiteSpace(request.Comentario)),
+            "Explica qué debe corregirse.");
         var observaciones = JsonDatos.Leer<List<Dictionary<string, string>>>(d.ObservacionesJson);
-        if (request.Decision == "observado") observaciones.Add(new() { ["id"] = Guid.NewGuid().ToString(), ["autor"] = actor.Dto.Name, ["fecha"] = context.Hoy, ["texto"] = request.Comentario.Trim(), ["estado"] = "abierta" });
+        if (request.Decision == "observado") observaciones.Add(new() { ["id"] = Guid.NewGuid().ToString(), ["autor"] = actor.Dto.Name,
+            ["fecha"] = context.Hoy, ["texto"] = request.Comentario.Trim(), ["estado"] = "abierta" });
         else foreach (var o in observaciones) o["estado"] = "subsanada";
         d.ObservacionesJson = JsonDatos.Serializar(observaciones);
         d.Estado = request.Decision;
@@ -274,7 +301,20 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         d.Version++;
         context.Auditar(actor, "revisar-formulario", id, d.Version);
         var responsable = catalogo.Actor(d.Formato) == "tutorado" ? "estudiante" : d.Formato == "F01" ? "coordinacion" : "tutor";
-        await ComunicacionService.Notificar(db, context, actor.EscuelaId, [responsable == "estudiante" ? d.EstudianteId! : d.TutorId], responsable, $"formulario-revisado:{id}:{d.Version}", "instrumento", request.Decision == "observado" ? "Formulario con observaciones" : "Formulario aprobado", request.Decision == "observado" ? "Revisa las correcciones solicitadas en tu formulario." : "La revisión de tu formulario fue aprobada.", responsable == "estudiante" ? "/estudiante/instrumentos" : responsable == "coordinacion" ? "/coordinacion/plan" : "/tutor/instrumentos", ct);
+        var observado = request.Decision == "observado";
+        var enlace = responsable switch
+        {
+            "estudiante" => "/estudiante/instrumentos",
+            "coordinacion" => "/coordinacion/plan",
+            _ => "/tutor/instrumentos",
+        };
+        await ComunicacionService.Notificar(db, context, actor.EscuelaId,
+            [responsable == "estudiante" ? d.EstudianteId! : d.TutorId],
+            responsable,
+            $"formulario-revisado:{id}:{d.Version}", "instrumento",
+            observado ? "Formulario con observaciones" : "Formulario aprobado",
+            observado ? "Revisa las correcciones solicitadas en tu formulario." : "La revisión de tu formulario fue aprobada.",
+            enlace, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return JsonDatos.Dto(d);
@@ -323,14 +363,19 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         }
         if (d.Formato is "F02" or "F09")
         {
-            var asignadas = await db.Asignaciones.AsNoTracking().Where(a => a.TutorId == d.TutorId && a.EscuelaId == d.EscuelaId && a.SemestreId == d.SemestreId && a.Activa).ToListAsync(ct);
-            values["gruposAsignados"] = asignadas.Select(a => a.Grupo).Where(g => !string.IsNullOrWhiteSpace(g)).Distinct().Count().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var asignadas = await db.Asignaciones.AsNoTracking().Where(a => a.TutorId == d.TutorId && a.EscuelaId == d.EscuelaId
+                && a.SemestreId == d.SemestreId && a.Activa).ToListAsync(ct);
+            values["gruposAsignados"] = asignadas.Select(a => a.Grupo).Where(g => !string.IsNullOrWhiteSpace(g)).Distinct().Count()
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
             values["estudiantesAsignados"] = asignadas.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var realizadas = await db.Sesiones.AsNoTracking().Include(s => s.Asistentes).Where(s => s.TutorId == d.TutorId && s.EscuelaId == d.EscuelaId && s.SemestreId == d.SemestreId && s.Estado == "realizada" && s.AsistenciaConfirmada).ToListAsync(ct);
+            var realizadas = await db.Sesiones.AsNoTracking().Include(s => s.Asistentes).Where(s => s.TutorId == d.TutorId
+                && s.EscuelaId == d.EscuelaId && s.SemestreId == d.SemestreId && s.Estado == "realizada" && s.AsistenciaConfirmada).ToListAsync(ct);
             foreach (var (tipo, sufijo) in new[] { ("individual", "Individual"), ("grupal", "Grupal") })
             {
-                var ids = realizadas.Where(s => s.Tipo == tipo).SelectMany(s => s.Asistentes).Where(a => a.Estado is "asistio" or "tarde").Select(a => a.EstudianteId).Distinct().ToArray();
-                values[tipo == "individual" ? "individuales" : "grupales"] = realizadas.Count(s => s.Tipo == tipo).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var ids = realizadas.Where(s => s.Tipo == tipo).SelectMany(s => s.Asistentes).Where(a => a.Estado is "asistio" or "tarde")
+                    .Select(a => a.EstudianteId).Distinct().ToArray();
+                values[tipo == "individual" ? "individuales" : "grupales"] = realizadas.Count(s => s.Tipo == tipo)
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture);
                 values["atendidos" + sufijo] = ids.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var ciclos = await db.Personas.AsNoTracking().Where(p => ids.Contains(p.Id)).Select(p => p.Ciclo).Distinct().Order().ToArrayAsync(ct);
                 values["ciclos" + sufijo] = ciclos.Length == 0 ? "Sin atenciones" : string.Join(", ", ciclos);
@@ -345,7 +390,8 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         var previos = JsonDatos.Leer<Dictionary<string, string>>(d.RespuestasJson);
         void Sugerir(string campo, object[] filas)
         {
-            if (filas.Length > 0 && string.IsNullOrWhiteSpace(previos.GetValueOrDefault(campo)) && string.IsNullOrWhiteSpace(values.GetValueOrDefault(campo))) values[campo] = JsonDatos.Serializar(filas);
+            if (filas.Length > 0 && string.IsNullOrWhiteSpace(previos.GetValueOrDefault(campo))
+                && string.IsNullOrWhiteSpace(values.GetValueOrDefault(campo))) values[campo] = JsonDatos.Serializar(filas);
         }
         if (d.Formato == "F01")
         {
@@ -355,12 +401,17 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
                 var facultad = await db.Catalogos.FindAsync(["facultades", JsonDatos.Texto(escuela.DatosJson, "facultadId")], ct);
                 values["facultad"] = (facultad is null ? "" : JsonDatos.Texto(facultad.DatosJson, "nombre") + " · ") + JsonDatos.Texto(escuela.DatosJson, "nombre");
             }
-            var actividades = await db.ActividadesPlan.AsNoTracking().Where(a => a.EscuelaId == d.EscuelaId && a.SemestreId == d.SemestreId).OrderBy(a => a.FechaInicio).ThenBy(a => a.Id).ToArrayAsync(ct);
-            Sugerir("actividades", actividades.Select(a => (object)new { a.Problematica, a.Meta, fecha = "", justificacion = a.Actividad + ". " + a.Objetivo, evidencia = a.Estado == "culminada" ? a.Evidencia : "" }).ToArray());
+            var actividades = await db.ActividadesPlan.AsNoTracking().Where(a => a.EscuelaId == d.EscuelaId
+                && a.SemestreId == d.SemestreId).OrderBy(a => a.FechaInicio).ThenBy(a => a.Id).ToArrayAsync(ct);
+            Sugerir("actividades",
+                actividades.Select(a => (object)new { a.Problematica, a.Meta, fecha = "", justificacion = a.Actividad + ". " + a.Objetivo,
+                    evidencia = a.Estado == "culminada" ? a.Evidencia : "" }).ToArray());
         }
         else
         {
-            var atenciones = await db.Instrumentos.AsNoTracking().Where(i => i.Formato == "F08" && i.TutorId == d.TutorId && i.EscuelaId == d.EscuelaId && i.SemestreId == d.SemestreId && (i.Estado == "enviado" || i.Estado == "aprobado")).Select(i => i.RespuestasJson).ToArrayAsync(ct);
+            var atenciones = await db.Instrumentos.AsNoTracking().Where(i => i.Formato == "F08" && i.TutorId == d.TutorId
+                && i.EscuelaId == d.EscuelaId && i.SemestreId == d.SemestreId
+                && (i.Estado == "enviado" || i.Estado == "aprobado")).Select(i => i.RespuestasJson).ToArrayAsync(ct);
             var grupos = atenciones.Select(JsonDatos.Leer<Dictionary<string, string>>).GroupBy(r => r.GetValueOrDefault("motivo", ""));
             var academicas = new List<object>(); var personales = new List<object>();
             var sinClasificar = new List<string>();
@@ -372,12 +423,15 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
                 var derivadas = g.Count(r => r.GetValueOrDefault("resultado") == "Se deriva a:");
                 var resultado = $"{resueltas} con asesoría; {seguimiento} con seguimiento; {derivadas} derivadas.";
                 var dificultad = $"{g.Key}: {g.Count()} atenciones";
-                if (g.Key is "Estudiantes académicos" or "Dificultades de estudio" or "Organización del tiempo" or "Riesgo académico") academicas.Add(new { dificultad, actividad = "Tutoría personalizada y orientación académica", resultado });
-                else if (g.Key is "Situación personal" or "Situación familiar") personales.Add(new { dificultad, atencion = "Acompañamiento y orientación a servicios de apoyo", resultado });
+                if (g.Key is "Estudiantes académicos" or "Dificultades de estudio" or "Organización del tiempo" or "Riesgo académico") academicas.Add(new { dificultad,
+                    actividad = "Tutoría personalizada y orientación académica", resultado });
+                else if (g.Key is "Situación personal" or "Situación familiar") personales.Add(new { dificultad,
+                    atencion = "Acompañamiento y orientación a servicios de apoyo", resultado });
                 else sinClasificar.Add(dificultad);
             }
             Sugerir("dificultadesAcademicas", academicas.ToArray()); Sugerir("dificultadesPersonales", personales.ToArray());
-            if (sinClasificar.Count > 0 && string.IsNullOrWhiteSpace(previos.GetValueOrDefault("observaciones")) && string.IsNullOrWhiteSpace(values.GetValueOrDefault("observaciones")))
+            if (sinClasificar.Count > 0 && string.IsNullOrWhiteSpace(previos.GetValueOrDefault("observaciones"))
+                && string.IsNullOrWhiteSpace(values.GetValueOrDefault("observaciones")))
                 values["observaciones"] = "Atenciones adicionales por clasificar: " + string.Join("; ", sinClasificar) + ".";
         }
     }
@@ -403,7 +457,8 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
     private async Task<string[]> Cursos(string? id, string semestre, CancellationToken ct)
     {
         var m = await db.Matriculas.SingleOrDefaultAsync(m => m.EstudianteId == id && m.SemestreId == semestre, ct);
-        return m is null ? [] : JsonDatos.Elemento(m.DatosJson).GetProperty("cursos").EnumerateArray().Select(c => catalogo.NombreCurso(c.GetProperty("cursoId").GetString()!)).ToArray();
+        return m is null ? [] : JsonDatos.Elemento(m.DatosJson).GetProperty("cursos").EnumerateArray()
+            .Select(c => catalogo.NombreCurso(c.GetProperty("cursoId").GetString()!)).ToArray();
     }
     private async Task Recordar(InstrumentoEntity d, Dictionary<string, string> values, CancellationToken ct)
     {
@@ -438,9 +493,14 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
         var deriva = values.GetValueOrDefault("resultado") == "Se deriva a:";
         var id = "INST-F12-desde-" + d.Id;
         var ficha = await db.Instrumentos.FindAsync([id], ct);
-        var motivos = new Dictionary<string, string> { ["Dificultades de estudio"] = "Dificultades de aprendizaje", ["Organización del tiempo"] = "Dificultades de aprendizaje", ["Riesgo académico"] = "Dificultades de aprendizaje", ["Situación personal"] = "Apoyo emocional", ["Situación familiar"] = "Situación económica o familiar" };
+        var motivos = new Dictionary<string, string> { ["Dificultades de estudio"] = "Dificultades de aprendizaje",
+            ["Organización del tiempo"] = "Dificultades de aprendizaje", ["Riesgo académico"] = "Dificultades de aprendizaje",
+            ["Situación personal"] = "Apoyo emocional", ["Situación familiar"] = "Situación económica o familiar" };
         var motivo = motivos.GetValueOrDefault(values.GetValueOrDefault("motivo", ""), "Otro");
-        var derivados = new Dictionary<string, string> { ["fecha"] = values["fecha"], ["area"] = values.GetValueOrDefault("areaDerivacion", ""), ["motivo"] = motivo, ["motivo__otro"] = motivo == "Otro" ? values.GetValueOrDefault("motivo__otro", values.GetValueOrDefault("motivo", "")) : "", ["detalle"] = values.GetValueOrDefault("detalleMotivo", "") };
+        var derivados = new Dictionary<string, string> { ["fecha"] = values["fecha"], ["area"] = values.GetValueOrDefault("areaDerivacion", ""),
+            ["motivo"] = motivo,
+            ["motivo__otro"] = motivo == "Otro" ? values.GetValueOrDefault("motivo__otro", values.GetValueOrDefault("motivo", "")) : "",
+            ["detalle"] = values.GetValueOrDefault("detalleMotivo", "") };
         if (ficha is null)
         {
             if (deriva)
@@ -467,15 +527,22 @@ public sealed class DocumentosService(TutoriaDbContext db, TutoriaContext contex
                 db.Instrumentos.Remove(ficha); context.Auditar(actor, "retirar-derivacion", id, ficha.Version);
             }
             else if (distinta)
-                await ComunicacionService.Notificar(db, context, d.EscuelaId, [], "coordinacion", $"derivacion-desactualizada:{id}:{d.Version}", "instrumento", "Atención corregida con derivación ya enviada", "El tutor corrigió una atención cuya ficha de derivación ya fue enviada. Verifica que ambos formularios coincidan.", "/coordinacion/revisiones", ct);
+                await ComunicacionService.Notificar(db, context, d.EscuelaId, [], "coordinacion", $"derivacion-desactualizada:{id}:{d.Version}",
+                    "instrumento", "Atención corregida con derivación ya enviada",
+                    "El tutor corrigió una atención cuya ficha de derivación ya fue enviada. Verifica que ambos formularios coincidan.",
+                    "/coordinacion/revisiones", ct);
         }
         if (values.GetValueOrDefault("resultado") == "Se programa nueva cita para seguimiento")
         {
             // Al reenviar con la misma cita se conserva la sesión convocada en el envío anterior.
             var (fecha, inicio, fin) = (values["proximaCita"], values["horaCita"], values["horaFinCita"]);
             if (reenvio && await db.Sesiones.AnyAsync(s => s.TutorId == d.TutorId && s.SemestreId == d.SemestreId && s.Tipo == "individual" && s.Estado == "programada" &&
-                s.Fecha == fecha && s.HoraInicio == inicio && s.HoraFin == fin && s.Asistentes.Count == 1 && s.Asistentes.Any(a => a.EstudianteId == d.EstudianteId), ct)) return;
-            await AgendaService.ProgramarInterno(db, context, actor, new("individual", values["proximaCita"], values["horaCita"], values["horaFinCita"], "presencial", "Por confirmar con el tutor", "Seguimiento de atención personalizada", "Dar continuidad a los acuerdos registrados.", [d.EstudianteId!]), d.SemestreId, ct);
+                s.Fecha == fecha && s.HoraInicio == inicio && s.HoraFin == fin && s.Asistentes.Count == 1 && s.Asistentes.Any(a => a.EstudianteId == d.EstudianteId),
+                    ct)) return;
+            await AgendaService.ProgramarInterno(db, context, actor,
+                new("individual", values["proximaCita"], values["horaCita"], values["horaFinCita"], "presencial", "Por confirmar con el tutor",
+                    "Seguimiento de atención personalizada", "Dar continuidad a los acuerdos registrados.", [d.EstudianteId!]),
+                d.SemestreId, ct);
         }
     }
 }

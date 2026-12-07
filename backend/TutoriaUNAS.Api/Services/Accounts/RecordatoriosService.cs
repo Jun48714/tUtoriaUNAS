@@ -84,7 +84,8 @@ public sealed class RecordatoriosService(TutoriaDbContext db, ColaCorreoCuenta c
             .ToDictionary(p => p.Id, p => p.Ciclo, StringComparer.Ordinal);
 
         bool EntrevistaPendiente(string estudiante, string semestre, int? ciclo) =>
-            ciclo is not null && EtapasTutoria.EsCicloValido(ciclo.Value) && !entrevistasHechas.Contains((estudiante, semestre, EtapasTutoria.FormatoEntrevistaInicial(ciclo.Value)));
+            ciclo is not null && EtapasTutoria.EsCicloValido(ciclo.Value) && !entrevistasHechas.Contains((estudiante, semestre,
+                EtapasTutoria.FormatoEntrevistaInicial(ciclo.Value)));
 
         var registros = (await db.Database.SqlQueryRaw<FilaRegistro>(
             "SELECT \"UsuarioId\", \"Clave\", \"PrimerAviso\", \"UltimoAviso\", \"Veces\", \"Vence\" FROM \"RecordatoriosPendientes\"").ToArrayAsync(ct))
@@ -95,31 +96,41 @@ public sealed class RecordatoriosService(TutoriaDbContext db, ColaCorreoCuenta c
         {
             var u = cuenta.Usuario; var persona = cuenta.Persona;
             var pendientes = new List<PendienteCalculado>();
-            foreach (var asignacion in asignaciones.Where(a => (u.Rol == "estudiante" ? a.EstudianteId == persona.Id : a.TutorId == persona.Id) && escuelasActivas.Contains((a.EscuelaId, a.SemestreId))))
+            foreach (var asignacion in asignaciones.Where(a => (u.Rol == "estudiante" ? a.EstudianteId == persona.Id : a.TutorId == persona.Id)
+                && escuelasActivas.Contains((a.EscuelaId,
+                a.SemestreId))))
             {
                 if (u.Rol == "estudiante")
                 {
                     personasPorId.TryGetValue(persona.Id, out var ciclo);
                     if (EntrevistaPendiente(persona.Id, asignacion.SemestreId, ciclo))
-                        pendientes.Add(new($"ENT:{asignacion.SemestreId}", $"Completar tu entrevista inicial ({EtapasTutoria.FormatoEntrevistaInicial(ciclo!.Value)})", null));
+                        pendientes.Add(new($"ENT:{asignacion.SemestreId}",
+                            $"Completar tu entrevista inicial ({EtapasTutoria.FormatoEntrevistaInicial(ciclo!.Value)})", null));
                 }
             }
             if (u.Rol == "estudiante")
             {
-                foreach (var s in sesiones.Where(s => s.Estado == "realizada" && s.AsistenciaConfirmada && s.Asistentes.Any(a => a.EstudianteId == persona.Id && a.Estado == "asistio")))
+                foreach (var s in sesiones.Where(s => s.Estado == "realizada" && s.AsistenciaConfirmada
+                    && s.Asistentes.Any(a => a.EstudianteId == persona.Id && a.Estado == "asistio")))
                     if (!cerradosPorId.Contains(DocumentosService.IdEvaluacion(s, persona.Id)))
-                        pendientes.Add(new($"EVAL:{s.Id}", $"Evaluar la tutoría {(s.Tipo == "individual" ? "individual" : "grupal")} del {FechaTexto(s.Fecha)} ({(s.Tipo == "individual" ? "F10" : "F11")})", null));
+                        pendientes.Add(new($"EVAL:{s.Id}",
+                            $"Evaluar la tutoría {(s.Tipo == "individual" ? "individual" : "grupal")} del {FechaTexto(s.Fecha)} "
+                                + $"({(s.Tipo == "individual" ? "F10" : "F11")})",
+                            null));
             }
             else
             {
                 foreach (var s in sesiones.Where(s => s.TutorId == persona.Id && s.Estado == "programada" && string.CompareOrdinal(s.Fecha, hastaHoy) < 0))
                     pendientes.Add(new($"SES:{s.Id}", $"Cerrar la sesión del {FechaTexto(s.Fecha)} y confirmar la asistencia", null));
-                foreach (var grupo in asignaciones.Where(a => a.TutorId == persona.Id && escuelasActivas.Contains((a.EscuelaId, a.SemestreId))).GroupBy(a => (a.SemestreId, a.EscuelaId)))
+                foreach (var grupo in asignaciones.Where(a => a.TutorId == persona.Id && escuelasActivas.Contains((a.EscuelaId,
+                    a.SemestreId))).GroupBy(a => (a.SemestreId,
+                    a.EscuelaId)))
                 {
                     var sinEntrevista = grupo.Count(a => personasPorId.TryGetValue(a.EstudianteId, out var c) && EntrevistaPendiente(a.EstudianteId, a.SemestreId, c));
                     if (sinEntrevista > 0)
                         pendientes.Add(new($"TUT-ENT:{grupo.Key.SemestreId}", $"{sinEntrevista} de tus tutorados aún no completan su entrevista inicial", null));
-                    if (configuraciones.TryGetValue($"{grupo.Key.SemestreId}|{grupo.Key.EscuelaId}", out var cfg) && DateOnly.TryParse(cfg.InformesHasta, CultureInfo.InvariantCulture, out var limite) &&
+                    if (configuraciones.TryGetValue($"{grupo.Key.SemestreId}|{grupo.Key.EscuelaId}",
+                        out var cfg) && DateOnly.TryParse(cfg.InformesHasta, CultureInfo.InvariantCulture, out var limite) &&
                         hoy >= limite.AddDays(-o.DiasAntesInformes))
                         foreach (var (formato, titulo) in new[] { ("F02", "Informe de actividades del tutor"), ("F09", "Autoevaluación de la actividad tutorial") })
                             if (!informesHechos.Contains((persona.Id, grupo.Key.SemestreId, formato)))
@@ -131,7 +142,8 @@ public sealed class RecordatoriosService(TutoriaDbContext db, ColaCorreoCuenta c
             if (registrar)
                 foreach (var obsoleto in registros.Values.Where(r => r.UsuarioId == u.Id && !claves.Contains(r.Clave)).ToArray())
                 {
-                    await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"RecordatoriosPendientes\" WHERE \"UsuarioId\" = {u.Id} AND \"Clave\" = {obsoleto.Clave}", ct);
+                    await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM \"RecordatoriosPendientes\" WHERE \"UsuarioId\" = {u.Id} AND \"Clave\" = {obsoleto.Clave}",
+                        ct);
                     registros.Remove((u.Id, obsoleto.Clave));
                 }
             if (pendientes.Count == 0) continue;
@@ -170,7 +182,8 @@ public sealed class RecordatoriosService(TutoriaDbContext db, ColaCorreoCuenta c
                     VALUES ({u.Id},{i.Pendiente.Clave},{ahora},{ahora},1,{i.Vence})
                     ON CONFLICT ("UsuarioId","Clave") DO UPDATE SET "UltimoAviso" = {ahora}, "Veces" = "RecordatoriosPendientes"."Veces" + 1
                     """, ct);
-            foreach (var i in aAvisar) registros[(u.Id, i.Pendiente.Clave)] = new(u.Id, i.Pendiente.Clave, i.Previo?.PrimerAviso ?? ahora, ahora, (i.Previo?.Veces ?? 0) + 1, i.Vence);
+            foreach (var i in aAvisar) registros[(u.Id, i.Pendiente.Clave)] = new(u.Id, i.Pendiente.Clave, i.Previo?.PrimerAviso ?? ahora, ahora,
+                (i.Previo?.Veces ?? 0) + 1, i.Vence);
         }
         if (registrar && solo is null)
         {
@@ -188,7 +201,8 @@ public sealed class RecordatoriosService(TutoriaDbContext db, ColaCorreoCuenta c
 
     public async Task<bool> YaEjecutadoHoy(CancellationToken ct)
     {
-        var valor = await db.Database.SqlQueryRaw<string>("SELECT \"Valor\" AS \"Value\" FROM \"RecordatoriosControl\" WHERE \"Clave\" = 'ultima-ejecucion'").SingleOrDefaultAsync(ct);
+        var valor = await db.Database.SqlQueryRaw<string>("SELECT \"Valor\" AS \"Value\" FROM \"RecordatoriosControl\" WHERE \"Clave\" = 'ultima-ejecucion'")
+            .SingleOrDefaultAsync(ct);
         return valor == HoyLima(clock.GetUtcNow()).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
@@ -201,7 +215,8 @@ public sealed class RecordatoriosService(TutoriaDbContext db, ColaCorreoCuenta c
         sb.Append(nombre.Length > 0 ? $"Hola, {nombre}.\n\n" : "Hola.\n\n");
         sb.Append("Tienes actividades pendientes en Tutoría UNAS:\n\n");
         foreach (var (texto, vence) in items)
-            sb.Append("• ").Append(texto).Append(vence < hoy ? $" — venció el {Fecha(vence)}" : vence == hoy ? " — vence hoy" : $" — vence el {Fecha(vence)}").Append('\n');
+            sb.Append("• ").Append(texto)
+                .Append(vence < hoy ? $" — venció el {Fecha(vence)}" : vence == hoy ? " — vence hoy" : $" — vence el {Fecha(vence)}").Append('\n');
         sb.Append($"\nPuedes completarlas ingresando a: {url}\n");
         sb.Append($"El plazo es de {diasPlazo} días desde el primer aviso.\n\n");
         sb.Append("Este es un aviso automático del sistema. No respondas a este correo ni compartas tu contraseña con nadie.\nTutoría UNAS");
@@ -210,38 +225,36 @@ public sealed class RecordatoriosService(TutoriaDbContext db, ColaCorreoCuenta c
 }
 
 /// <summary>Ejecuta el barrido diario a partir de la hora configurada (hora de Lima).</summary>
-public sealed class DespachadorRecordatorios(IServiceScopeFactory scopes, IOptions<RecordatoriosOptions> opciones, TimeProvider clock, ILogger<DespachadorRecordatorios> logger) : BackgroundService
+public sealed class DespachadorRecordatorios(IServiceScopeFactory scopes, IOptions<RecordatoriosOptions> opciones, TimeProvider clock,
+    ILogger<DespachadorRecordatorios> logger) : TrabajoPeriodico(scopes)
 {
     private DateOnly _simulacionHoy;
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+
+    protected override TimeSpan Intervalo => TimeSpan.FromMinutes(30);
+
+    protected override bool Habilitado => opciones.Value.Modo is "simulacion" or "activo";
+
+    protected override async Task<bool> Ciclo(IServiceProvider services, CancellationToken ct)
     {
         var o = opciones.Value;
-        if (o.Modo is not ("simulacion" or "activo")) return;
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                var ahora = clock.GetUtcNow();
-                var hoy = RecordatoriosService.HoyLima(ahora);
-                if (ahora.ToOffset(TimeSpan.FromHours(-5)).Hour >= o.HoraLima)
-                {
-                    await using var scope = scopes.CreateAsyncScope();
-                    var servicio = scope.ServiceProvider.GetRequiredService<RecordatoriosService>();
-                    var simular = o.Modo == "simulacion";
-                    if (simular ? _simulacionHoy != hoy : !await servicio.YaEjecutadoHoy(stoppingToken))
-                    {
-                        var r = await servicio.Ejecutar(simular, null, null, stoppingToken);
-                        _simulacionHoy = hoy;
-                        if (logger.IsEnabled(LogLevel.Information))
-                            logger.LogInformation("Recordatorios ({Modo}): {Evaluados} cuentas evaluadas, {Con} con pendientes, {Correos} correos.", o.Modo, r.Evaluados, r.ConPendientes, r.Correos);
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception ex) when (ex is System.Data.Common.DbException or DbUpdateException or InvalidOperationException)
-            { logger.LogWarning("No se pudo ejecutar el barrido de recordatorios; se reintentará."); }
-            try { await Task.Delay(TimeSpan.FromMinutes(30), stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-        }
+        var ahora = clock.GetUtcNow();
+        if (ahora.ToOffset(TimeSpan.FromHours(-5)).Hour < o.HoraLima) return false;
+
+        var hoy = RecordatoriosService.HoyLima(ahora);
+        var servicio = services.GetRequiredService<RecordatoriosService>();
+        var simular = o.Modo == "simulacion";
+        if (simular ? _simulacionHoy == hoy : await servicio.YaEjecutadoHoy(ct)) return false;
+
+        var r = await servicio.Ejecutar(simular, null, null, ct);
+        _simulacionHoy = hoy;
+        if (logger.IsEnabled(LogLevel.Information))
+            logger.LogInformation("Recordatorios ({Modo}): {Evaluados} cuentas evaluadas, {Con} con pendientes, {Correos} correos.",
+                o.Modo, r.Evaluados, r.ConPendientes, r.Correos);
+        return false;
     }
+
+    protected override bool EsRecuperable(Exception ex) => ex is System.Data.Common.DbException or DbUpdateException or InvalidOperationException;
+
+    protected override void AlFallar(Exception ex) =>
+        logger.LogWarning("No se pudo ejecutar el barrido de recordatorios; se reintentará.");
 }

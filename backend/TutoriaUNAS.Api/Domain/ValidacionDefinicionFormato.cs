@@ -28,7 +28,8 @@ public static partial class ValidacionDefinicionFormato
             Exigir(Texto(definicion, propiedad) == Texto(publicada, propiedad), propiedad, "Conserva la identidad y el responsable normativo del formato.");
         foreach (var propiedad in new[] { "nombre", "proposito", "momento", "periodicidad", "destinatario", "version", "vigencia", "aprobacion" })
             Cadena(definicion, propiedad, 1000);
-        Exigir(definicion.TryGetProperty("obligatorio", out var obligatorio) && obligatorio.ValueKind is JsonValueKind.True or JsonValueKind.False, "obligatorio", "Indica la aplicación del formato.");
+        Exigir(definicion.TryGetProperty("obligatorio", out var obligatorio) && obligatorio.ValueKind is JsonValueKind.True or JsonValueKind.False,
+            "obligatorio", "Indica la aplicación del formato.");
         Opciones(definicion, "visaciones", "visaciones");
         var secciones = Array(definicion, "secciones", "secciones", 30);
         var campos = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -40,7 +41,9 @@ public static partial class ValidacionDefinicionFormato
             foreach (var campo in Array(seccion, "campos", "campos", 150))
             {
                 var codigo = Texto(campo, "codigo");
-                Exigir(Codigo().IsMatch(codigo) && !codigo.EndsWith("__otro", StringComparison.Ordinal) && codigo is not ("constructor" or "prototype"), "codigo", "Usa un identificador válido y estable.");
+                Exigir(Codigo().IsMatch(codigo) && !codigo.EndsWith("__otro",
+                    StringComparison.Ordinal) && codigo is not ("constructor" or "prototype"),
+                    "codigo", "Usa un identificador válido y estable.");
                 Exigir(campos.TryAdd(codigo, campo), codigo, "No repitas el identificador de una pregunta.");
                 ValidarCampo(campo, codigo);
             }
@@ -54,7 +57,8 @@ public static partial class ValidacionDefinicionFormato
     {
         Cadena(campo, "etiqueta", 500);
         Exigir(Tipos.Contains(Texto(campo, "tipo")), codigo, "Elige un tipo de respuesta admitido.");
-        Exigir(campo.TryGetProperty("obligatorio", out var valor) && valor.ValueKind is JsonValueKind.True or JsonValueKind.False, codigo, "Indica si la pregunta es obligatoria.");
+        Exigir(campo.TryGetProperty("obligatorio", out var valor) && valor.ValueKind is JsonValueKind.True or JsonValueKind.False, codigo,
+            "Indica si la pregunta es obligatoria.");
         if (campo.TryGetProperty("ayuda", out _)) Cadena(campo, "ayuda", 1000, false);
         if (TiposOpcion.Contains(Texto(campo, "tipo"))) Opciones(campo, "opciones", codigo);
         ValidarRotulos(campo, codigo);
@@ -68,7 +72,8 @@ public static partial class ValidacionDefinicionFormato
             Exigir(rotulos.ValueKind == JsonValueKind.Object, codigo, "Revisa los textos de las opciones.");
             var opciones = Texto(campo, "tipo") == "booleano" ? ["Sí", "No"] : Lista(campo, "opciones");
             foreach (var rotulo in rotulos.EnumerateObject())
-                Exigir(opciones.Contains(rotulo.Name) && rotulo.Value.ValueKind == JsonValueKind.String && rotulo.Value.GetString()!.Trim().Length is > 0 and <= 200, codigo, "Cada texto debe corresponder a una opción válida.");
+                Exigir(opciones.Contains(rotulo.Name) && rotulo.Value.ValueKind == JsonValueKind.String && rotulo.Value.GetString()!.Trim().Length is > 0 and <= 200,
+                    codigo, "Cada texto debe corresponder a una opción válida.");
         }
     }
 
@@ -125,20 +130,25 @@ public static partial class ValidacionDefinicionFormato
             if (original.TryGetProperty("columnas", out var columnas))
                 ValidarColumnasIntegradas(campo, columnas, codigo);
             if (codigo is "resultado" or "areaDerivacion" or "area" or "motivo")
-                Exigir(Lista(original, "opciones").SequenceEqual(Lista(campo, "opciones")), codigo, "Edita el texto visible de estas opciones conservando sus valores de automatización.");
+                Exigir(Lista(original, "opciones").SequenceEqual(Lista(campo, "opciones")), codigo,
+                    "Edita el texto visible de estas opciones conservando sus valores de automatización.");
         }
     }
 
     private static JsonElement[] Array(JsonElement elemento, string propiedad, string ruta, int limite)
     {
-        Exigir(elemento.ValueKind == JsonValueKind.Object && elemento.TryGetProperty(propiedad, out var dato) && dato.ValueKind == JsonValueKind.Array, ruta, "Completa la lista requerida.");
+        Exigir(elemento.ValueKind == JsonValueKind.Object && elemento.TryGetProperty(propiedad,
+            out var dato) && dato.ValueKind == JsonValueKind.Array,
+            ruta, "Completa la lista requerida.");
         var lista = elemento.GetProperty(propiedad).EnumerateArray().ToArray();
         Exigir(lista.Length > 0 && lista.Length <= limite, ruta, $"Usa entre 1 y {limite} elementos.");
         return lista;
     }
     private static void Cadena(JsonElement elemento, string propiedad, int limite, bool requerida = true)
     {
-        Exigir(elemento.ValueKind == JsonValueKind.Object && elemento.TryGetProperty(propiedad, out var valor) && valor.ValueKind == JsonValueKind.String, propiedad, "Introduce un texto válido.");
+        Exigir(elemento.ValueKind == JsonValueKind.Object && elemento.TryGetProperty(propiedad,
+            out var valor) && valor.ValueKind == JsonValueKind.String,
+            propiedad, "Introduce un texto válido.");
         var texto = Texto(elemento, propiedad);
         Exigir(texto.Length <= limite && (!requerida || texto.Trim().Length > 0), propiedad, $"Revisa este texto (máximo {limite} caracteres).");
     }
@@ -148,7 +158,9 @@ public static partial class ValidacionDefinicionFormato
         var columnas = originales.EnumerateArray().ToArray();
         Exigir(nuevas.Length == columnas.Length, codigo, "Conserva las columnas vinculadas al sistema.");
         for (var i = 0; i < columnas.Length; i++)
-            Exigir(Texto(nuevas[i], "codigo") == Texto(columnas[i], "codigo") && Texto(nuevas[i], "tipo") == Texto(columnas[i], "tipo") && Lista(nuevas[i], "opciones").SequenceEqual(Lista(columnas[i], "opciones")), codigo, "Conserva el identificador y el tipo de las columnas vinculadas al sistema.");
+            Exigir(Texto(nuevas[i], "codigo") == Texto(columnas[i], "codigo") && Texto(nuevas[i], "tipo") == Texto(columnas[i],
+                "tipo") && Lista(nuevas[i], "opciones").SequenceEqual(Lista(columnas[i], "opciones")),
+                codigo, "Conserva el identificador y el tipo de las columnas vinculadas al sistema.");
     }
     private static bool MismaCondicion(JsonElement campo, JsonElement original)
     {
@@ -159,12 +171,17 @@ public static partial class ValidacionDefinicionFormato
     private static void Opciones(JsonElement elemento, string propiedad, string ruta)
     {
         var lista = Array(elemento, propiedad, ruta, 100);
-        Exigir(lista.All(v => v.ValueKind == JsonValueKind.String && v.GetString()!.Trim().Length is > 0 and <= 200), ruta, "Las opciones deben tener texto (máximo 200 caracteres).");
+        Exigir(lista.All(v => v.ValueKind == JsonValueKind.String && v.GetString()!.Trim().Length is > 0 and <= 200), ruta,
+            "Las opciones deben tener texto (máximo 200 caracteres).");
         var textos = lista.Select(v => v.GetString()!.Trim()).ToArray();
         Exigir(textos.Distinct(StringComparer.OrdinalIgnoreCase).Count() == textos.Length, ruta, "No repitas opciones.");
     }
-    private static string Texto(JsonElement elemento, string propiedad) => elemento.ValueKind == JsonValueKind.Object && elemento.TryGetProperty(propiedad, out var valor) && valor.ValueKind == JsonValueKind.String ? valor.GetString()! : "";
-    private static string[] Lista(JsonElement elemento, string propiedad) => elemento.TryGetProperty(propiedad, out var lista) && lista.ValueKind == JsonValueKind.Array ? lista.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToArray() : [];
+    private static string Texto(JsonElement elemento,
+        string propiedad) => elemento.ValueKind == JsonValueKind.Object && elemento.TryGetProperty(propiedad,
+        out var valor) && valor.ValueKind == JsonValueKind.String ? valor.GetString()! : "";
+    private static string[] Lista(JsonElement elemento, string propiedad) => elemento.TryGetProperty(propiedad,
+        out var lista)
+            && lista.ValueKind == JsonValueKind.Array ? lista.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToArray() : [];
     private static void Exigir(bool condicion, string campo, string mensaje)
     {
         if (!condicion) throw new TutoriaError(400, mensaje, new() { [campo] = [mensaje] });

@@ -46,7 +46,9 @@ public sealed class LocalAuthController(IWebHostEnvironment environment, IConfig
         if (decision?.Usuario is { } account)
         {
             var principal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim("sub", account.Subject), new Claim("iss", SeguridadCuenta.Issuer),
-                new Claim("role", account.Rol), new Claim("access_version", account.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)) }, SeguridadCuenta.Scheme, "sub", "role"));
+                new Claim("role", account.Rol),
+                    new Claim("access_version", account.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)) },
+                    SeguridadCuenta.Scheme, "sub", "role"));
             return await Acceso(principal, SeguridadCuenta.Scheme, input.IncluirEstado, ct);
         }
         if (!environment.IsDevelopment() || !configuration.GetValue<bool>("LocalDevelopment:Enabled"))
@@ -62,7 +64,8 @@ public sealed class LocalAuthController(IWebHostEnvironment environment, IConfig
             hasher.VerifyHashedPassword(u, u.PasswordHashDesarrollo, input.Password) != PasswordVerificationResult.Failed).ToArray();
         if (coincidencias.Length != 1) return Unauthorized(new ProblemDetails { Status = 401, Title = "Datos de acceso incorrectos." });
         var user = coincidencias[0];
-        var claims = new[] { new Claim("sub", user.Subject), new Claim("iss", "local-development"), new Claim("role", user.Rol), new Claim("access_version", user.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)) };
+        var claims = new[] { new Claim("sub", user.Subject), new Claim("iss", "local-development"), new Claim("role", user.Rol),
+            new Claim("access_version", user.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)) };
         db.Auditoria.Add(origen.Registrar(user, HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow(), "iniciar-sesion"));
         await db.SaveChangesAsync(ct);
         return await Acceso(new ClaimsPrincipal(new ClaimsIdentity(claims, "LocalDevelopment", "sub", "role")), "LocalDevelopment", input.IncluirEstado, ct);
@@ -73,9 +76,9 @@ public sealed class LocalAuthController(IWebHostEnvironment environment, IConfig
         if (!incluirEstado) return SignIn(principal, scheme);
         var services = HttpContext.RequestServices;
         HttpContext.User = principal;
-        var actor = await services.GetRequiredService<TutoriaContext>().Actor(ct);
+        var actor = await services.GetRequiredService<ITutoriaContext>().Actor(ct);
         actor.Exigir("portal", "ver");
-        var estado = await services.GetRequiredService<EstadoTutoriaService>().Obtener(ct, inicioInstitucional: true);
+        var estado = await services.GetRequiredService<IEstadoTutoriaService>().Obtener(ct, inicioInstitucional: true);
         var options = services.GetRequiredService<IOptionsMonitor<BearerTokenOptions>>().Get(scheme);
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
         // Mismo formato de ticket, protecciones y vigencia que el esquema BearerToken.

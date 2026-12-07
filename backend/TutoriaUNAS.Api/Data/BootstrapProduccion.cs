@@ -67,13 +67,15 @@ public static class BootstrapProduccion
         else
         {
             var persona = new PersonaEntity { Id = "PER-" + Guid.NewGuid().ToString("N"), Tipo = "tutor", EscuelaId = escuelaAdmin };
-            persona.DatosJson = JsonDatos.Serializar(new Dictionary<string, object?> { ["id"] = persona.Id, ["nombres"] = nombres.Trim(), ["apellidos"] = apellidos.Trim(),
+            persona.DatosJson = JsonDatos.Serializar(new Dictionary<string, object?> { ["id"] = persona.Id, ["nombres"] = nombres.Trim(),
+                ["apellidos"] = apellidos.Trim(),
                 ["correo"] = correo, ["codigo"] = "", ["telefono"] = "", ["escuelaId"] = escuelaAdmin, ["departamento"] = "", ["categoria"] = null, ["dedicacion"] = null,
                 ["activo"] = true, ["aforoMaximo"] = null, ["cursosAsignados"] = Array.Empty<string>() });
             db.Personas.Add(persona);
             var usuario = credenciales.Crear(persona, correo, "coordinacion", password, temporal: false);
             usuario.AdminInstitucional = true;
-            db.Auditoria.Add(new() { Fecha = clock.GetUtcNow(), UsuarioId = usuario.Id, EscuelaId = escuelaAdmin, Accion = "bootstrap-admin-institucional", RecursoId = usuario.Id, Version = usuario.Version });
+            db.Auditoria.Add(new() { Fecha = clock.GetUtcNow(), UsuarioId = usuario.Id, EscuelaId = escuelaAdmin,
+                Accion = "bootstrap-admin-institucional", RecursoId = usuario.Id, Version = usuario.Version });
             await db.SaveChangesAsync(ct);
             Console.WriteLine($"Administrador institucional creado: {correo}. Cambia la contraseña inicial al ingresar.");
         }
@@ -107,7 +109,8 @@ public static class BootstrapProduccion
             .Where(p => JsonDatos.Texto(p.DatosJson, "correo").Trim().Equals(correo, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (personaId is { Length: > 0 }) candidatos = candidatos.Where(p => p.Id == personaId).ToArray();
         if (candidatos.Length == 0) throw new InvalidOperationException("Ninguna persona activa del padrón tiene ese correo. Impórtala primero o revisa el correo.");
-        if (candidatos.Length > 1) throw new InvalidOperationException("El correo coincide con varias fichas: " + string.Join(", ", candidatos.Select(p => p.Id)) + ". Indica CUENTA_PERSONA_ID.");
+        if (candidatos.Length > 1) throw new InvalidOperationException("El correo coincide con varias fichas: " + string.Join(", ",
+            candidatos.Select(p => p.Id)) + ". Indica CUENTA_PERSONA_ID.");
         var persona = candidatos[0];
         if (await db.Usuarios.AnyAsync(u => u.PersonaId == persona.Id && u.Rol == rol && u.Issuer == SeguridadCuenta.Issuer, ct))
             throw new InvalidOperationException("La persona ya tiene una cuenta de este perfil.");

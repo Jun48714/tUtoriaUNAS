@@ -17,10 +17,11 @@ public sealed class PermisoTutoriaFilter : IAsyncActionFilter
     {
         if (action.ActionDescriptor is ControllerActionDescriptor descriptor)
         {
-            var permiso = descriptor.MethodInfo.GetCustomAttribute<RequierePermisoAttribute>() ?? descriptor.ControllerTypeInfo.GetCustomAttribute<RequierePermisoAttribute>();
+            var permiso = descriptor.MethodInfo.GetCustomAttribute<RequierePermisoAttribute>()
+                ?? descriptor.ControllerTypeInfo.GetCustomAttribute<RequierePermisoAttribute>();
             if (permiso is not null)
             {
-                var context = action.HttpContext.RequestServices.GetRequiredService<TutoriaContext>();
+                var context = action.HttpContext.RequestServices.GetRequiredService<ITutoriaContext>();
                 (await context.Actor(action.HttpContext.RequestAborted)).Exigir(permiso.Recurso, permiso.Accion);
             }
         }

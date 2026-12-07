@@ -27,13 +27,15 @@ public sealed class SmtpCuentaSender(IOptions<SmtpCuentaOptions> options, IDataP
     public async Task Enviar(string destinatario, string asunto, string contenido, CorreoHtml? html, CancellationToken ct)
     {
         var smtp = options.Value;
-        if (smtp.Host.Length == 0 || smtp.Port != 587 || smtp.Usuario.Length == 0 || smtp.Remitente.Length == 0 || (smtp.PasswordFile.Length == 0 && smtp.Password.Length == 0))
+        if (smtp.Host.Length == 0 || smtp.Port != 587 || smtp.Usuario.Length == 0 || smtp.Remitente.Length == 0
+            || (smtp.PasswordFile.Length == 0 && smtp.Password.Length == 0))
             throw new InvalidOperationException("SMTP de cuentas no configurado.");
         string password;
         if (smtp.Password.Length > 0) password = smtp.Password.Replace(" ", "", StringComparison.Ordinal);
         else
         {
-            var protectedValue = System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(smtp.PasswordFile, ct)) ?? throw new InvalidOperationException("Secreto SMTP no configurado.");
+            var protectedValue = System.Text.Json.JsonSerializer.Deserialize<string>(await File.ReadAllTextAsync(smtp.PasswordFile,
+                ct)) ?? throw new InvalidOperationException("Secreto SMTP no configurado.");
             password = protection.CreateProtector(SecretPurpose).Unprotect(protectedValue);
         }
         using var message = new MailMessage { From = new MailAddress(smtp.Remitente, smtp.Nombre, Encoding.UTF8),
@@ -58,7 +60,8 @@ public sealed class ColaCorreoCuenta(TutoriaDbContext db, IDataProtectionProvide
 {
     public const string Purpose = "TutoriaUNAS.AccountMail.v1";
     /// <param name="plantilla">Versión con la plantilla Postal; <paramref name="cuerpo"/> queda como texto alternativo.</param>
-    public void Agregar(string destinatario, string asunto, string cuerpo, DateTimeOffset caduca, string? usuario = null, string? reto = null, MensajeCorreo? plantilla = null)
+    public void Agregar(string destinatario, string asunto, string cuerpo, DateTimeOffset caduca, string? usuario = null, string? reto = null,
+        MensajeCorreo? plantilla = null)
     {
         var ahora = clock.GetUtcNow();
         var contenido = plantilla is null ? cuerpo : PlantillaCorreo.Serializar(cuerpo, plantilla);
@@ -97,8 +100,12 @@ public sealed class ColaCorreoCuenta(TutoriaDbContext db, IDataProtectionProvide
         var ahora = clock.GetUtcNow();
         if (await YaAvisado(usuario.Id, AsuntoBaja, ahora, ct)) return;
         Agregar(cred.CorreoNormalizado, AsuntoBaja,
-            $"Coordinación deshabilitó tu acceso a Tutoría UNAS (perfil {Perfil(usuario.Rol)}).\n\nMientras la cuenta esté deshabilitada no podrás iniciar sesión ni recibirás avisos del sistema. Este es el único mensaje que recibirás por este motivo.\n\nSi crees que se trata de un error, comunícate con la coordinación de tu escuela.\n\nTutoría UNAS",
-            ahora.AddDays(1), usuario.Id, plantilla: new MensajeCorreo("baja", null, "Coordinación deshabilitó tu acceso. Si crees que es un error, comunícate con tu escuela."));
+            $"Coordinación deshabilitó tu acceso a Tutoría UNAS (perfil {Perfil(usuario.Rol)}).\n\nMientras la cuenta esté deshabilitada no podrás "
+                + "iniciar sesión ni recibirás avisos del sistema. Este es el único mensaje que recibirás por este motivo.\n\nSi crees que se trata "
+                + "de un error, comunícate con la coordinación de tu escuela.\n\nTutoría UNAS",
+            ahora.AddDays(1), usuario.Id,
+                plantilla: new MensajeCorreo("baja", null,
+                    "Coordinación deshabilitó tu acceso. Si crees que es un error, comunícate con tu escuela."));
     }
 
     /// <summary>
@@ -117,7 +124,8 @@ public sealed class ColaCorreoCuenta(TutoriaDbContext db, IDataProtectionProvide
             ? $"Coordinación volvió a habilitar tu acceso a Tutoría UNAS (perfil {Perfil(usuario.Rol)})."
             : $"Coordinación habilitó tu acceso a Tutoría UNAS (perfil {Perfil(usuario.Rol)}).";
         Agregar(cred.CorreoNormalizado, asunto,
-            $"{intro}\n\nIngresa en {urlAcceso} con tu correo y tu contraseña de siempre. Si no la recuerdas, usa «¿Olvidaste tu clave?» en esa página.\n\nSi no esperabas este mensaje, comunícate con la coordinación de tu escuela. No compartas tu contraseña con nadie.\n\nTutoría UNAS",
+            $"{intro}\n\nIngresa en {urlAcceso} con tu correo y tu contraseña de siempre. Si no la recuerdas, usa «¿Olvidaste tu clave?» en esa "
+                + "página.\n\nSi no esperabas este mensaje, comunícate con la coordinación de tu escuela. No compartas tu contraseña con nadie.\n\nTutoría UNAS",
             ahora.AddDays(1), usuario.Id, plantilla: new MensajeCorreo(rehabilitada ? "rehabilitada" : "habilitada", null,
                 (rehabilitada ? "Coordinación volvió a habilitar tu acceso." : "Coordinación habilitó tu acceso.") + " Ingresa con tu contraseña de siempre.",
                 Boton: "Ingresar", Enlace: urlAcceso));
@@ -133,10 +141,13 @@ public sealed class ColaCorreoCuenta(TutoriaDbContext db, IDataProtectionProvide
         var ahora = clock.GetUtcNow();
         if (await YaAvisado(usuario.Id, asunto, ahora, ct)) return;
         var cuerpo = designado
-            ? $"La administración te designó coordinador de escuela en Tutoría UNAS. Además de tu panel de docente, ahora tienes el módulo «Monitoreo de escuela» (solo lectura): avance de estudiantes y docentes, formatos y derivaciones de tu escuela.\n\nVuelve a iniciar sesión para verlo: {urlAcceso}\n\nTutoría UNAS"
+            ? $"La administración te designó coordinador de escuela en Tutoría UNAS. Además de tu panel de docente, ahora tienes el módulo «Monitoreo "
+                + $"de escuela» (solo lectura): avance de estudiantes y docentes, formatos y derivaciones de tu escuela.\n\nVuelve a iniciar sesión "
+                + $"para verlo: {urlAcceso}\n\nTutoría UNAS"
             : $"La administración retiró tu designación como coordinador de escuela. Sigues con tu panel de docente tutor.\n\nTutoría UNAS";
         var plantilla = designado
-            ? new MensajeCorreo("coordinador", null, "Ahora puedes ver el monitoreo de tu escuela. Vuelve a iniciar sesión para verlo.", Boton: "Ver el monitoreo", Enlace: urlAcceso)
+            ? new MensajeCorreo("coordinador", null, "Ahora puedes ver el monitoreo de tu escuela. Vuelve a iniciar sesión para verlo.",
+                Boton: "Ver el monitoreo", Enlace: urlAcceso)
             : new MensajeCorreo("coordinador-retirado", null, "Sigues con tu panel de docente tutor.");
         Agregar(cred.CorreoNormalizado, asunto, cuerpo, ahora.AddDays(1), usuario.Id, plantilla: plantilla);
     }
@@ -151,8 +162,17 @@ public sealed class ColaCorreoCuenta(TutoriaDbContext db, IDataProtectionProvide
 }
 
 /// <summary>Outbox con arrendamiento recuperable, reintentos y exclusión entre procesos PostgreSQL.</summary>
-public sealed class DespachadorCorreoCuenta(IServiceScopeFactory scopes, ILogger<DespachadorCorreoCuenta> logger) : BackgroundService
+public sealed class DespachadorCorreoCuenta(IServiceScopeFactory scopes, ILogger<DespachadorCorreoCuenta> logger) : TrabajoPeriodico(scopes)
 {
+    protected override TimeSpan Intervalo => TimeSpan.FromSeconds(3);
+
+    protected override Task<bool> Ciclo(IServiceProvider services, CancellationToken ct) => Procesar(services, ct);
+
+    protected override bool EsRecuperable(Exception ex) => ex is System.Data.Common.DbException or DbUpdateException;
+
+    protected override void AlFallar(Exception ex) =>
+        logger.LogWarning("La cola de correo espera a PostgreSQL; se reintentará sin perder los mensajes.");
+
     public static async Task<bool> Procesar(IServiceProvider services, CancellationToken ct = default)
     {
         var db = services.GetRequiredService<TutoriaDbContext>();
@@ -182,14 +202,18 @@ public sealed class DespachadorCorreoCuenta(IServiceScopeFactory scopes, ILogger
         }
         try
         {
-            var (texto, plantilla) = PlantillaCorreo.Leer(services.GetRequiredService<IDataProtectionProvider>().CreateProtector(ColaCorreoCuenta.Purpose).Unprotect(mail.ContenidoProtegido));
+            var (texto,
+                plantilla) = PlantillaCorreo.Leer(services.GetRequiredService<IDataProtectionProvider>().CreateProtector(ColaCorreoCuenta.Purpose)
+                    .Unprotect(mail.ContenidoProtegido));
             var html = plantilla is null ? null : PlantillaCorreo.Renderizar(plantilla, mail.Asunto);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromSeconds(45));
             await services.GetRequiredService<ICorreoCuentaSender>().Enviar(mail.Destinatario, mail.Asunto, texto, html, timeout.Token);
             mail.Enviado = clock.GetUtcNow(); mail.Error = null; mail.ContenidoProtegido = "";
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex) when (ex is SmtpException or HttpRequestException or System.Text.Json.JsonException or KeyNotFoundException or IOException or UnauthorizedAccessException or FormatException or InvalidOperationException or System.Security.Cryptography.CryptographicException or OperationCanceledException)
+        catch (Exception ex) when (ex is SmtpException or HttpRequestException or System.Text.Json.JsonException
+            or KeyNotFoundException or IOException or UnauthorizedAccessException or FormatException
+            or InvalidOperationException or System.Security.Cryptography.CryptographicException or OperationCanceledException)
         {
             // No guardar errores del proveedor: pueden contener correos, códigos o credenciales.
             mail.Error = "No se pudo entregar al servidor de correo.";
@@ -199,21 +223,5 @@ public sealed class DespachadorCorreoCuenta(IServiceScopeFactory scopes, ILogger
         mail.BloqueoHasta = null;
         await db.SaveChangesAsync(ct);
         return true;
-    }
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                if (await Procesar(scope.ServiceProvider, stoppingToken)) continue;
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception ex) when (ex is System.Data.Common.DbException or DbUpdateException)
-            { logger.LogWarning("La cola de correo espera a PostgreSQL; se reintentará sin perder los mensajes."); }
-            try { await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken); }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-        }
     }
 }

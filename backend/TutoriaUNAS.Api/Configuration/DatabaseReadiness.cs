@@ -15,7 +15,8 @@ public sealed class DatabaseReadiness(IServiceScopeFactory factory, IOptions<Dat
             await using var scope = factory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<TutoriaDbContext>();
             await db.Periodos.CountAsync(cancellationToken);
-            if (!await db.Permisos.AnyAsync(cancellationToken) || await db.Catalogos.CountAsync(c => c.Tipo == "formatos", cancellationToken) != 12) return HealthCheckResult.Unhealthy("Aplica las migraciones del sistema.");
+            if (!await db.Permisos.AnyAsync(cancellationToken) || await db.Catalogos.CountAsync(c => c.Tipo == "formatos",
+                cancellationToken) != 12) return HealthCheckResult.Unhealthy("Aplica las migraciones del sistema.");
             await db.Notificaciones.AnyAsync(cancellationToken);
             return HealthCheckResult.Healthy();
         }

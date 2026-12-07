@@ -8,7 +8,7 @@ using TutoriaUNAS.Api.Entities;
 
 namespace TutoriaUNAS.Api.Services;
 
-public sealed class EditorFormatosService(TutoriaDbContext db, TutoriaContext context)
+public sealed class EditorFormatosService(TutoriaDbContext db, ITutoriaContext context) : IEditorFormatosService
 {
     private const string TipoCatalogo = "formatos";
 
@@ -37,7 +37,8 @@ public sealed class EditorFormatosService(TutoriaDbContext db, TutoriaContext co
         var historial = await db.PublicacionesFormato.AsNoTracking().Where(p => p.Codigo == publicada.Id)
             .OrderByDescending(p => p.Revision).Select(p => new PublicacionFormatoDto(p.Revision, p.Publicado, p.UsuarioId)).ToArrayAsync(ct);
         return new(JsonDatos.Elemento(publicada.DatosJson), publicada.Version,
-            borrador is null ? null : JsonDatos.Elemento(borrador.DefinicionJson), borrador?.Version ?? 0, borrador?.Actualizado, historial, ValidacionDefinicionFormato.Integrados.ToArray());
+            borrador is null ? null : JsonDatos.Elemento(borrador.DefinicionJson), borrador?.Version ?? 0, borrador?.Actualizado, historial,
+                ValidacionDefinicionFormato.Integrados.ToArray());
     }
 
     public async Task<EditorFormatoDto> Guardar(string codigo, GuardarFormatoInput input, CancellationToken ct)

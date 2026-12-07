@@ -8,7 +8,8 @@ namespace TutoriaUNAS.Api.Controllers;
 
 [ApiController, Route("api/sistema"), Authorize(Policy = RoleNames.TutoringAccessPolicy), RequestSizeLimit(256000)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class SistemaController(SistemaService sistema, ComunicacionService comunicacion, GestionSistemaService gestion, CalendarioService calendario, AgendaService agenda) : ControllerBase
+public sealed class SistemaController(ISistemaService sistema, IComunicacionService comunicacion, IGestionSistemaService gestion,
+    ICalendarioService calendario, IAgendaService agenda) : ControllerBase
 {
     [HttpPut("perfil"), RequierePermiso("perfil", "editar")]
     public Task<PerfilContactoDto> Contacto(ContactoInput r, CancellationToken ct) => sistema.Contacto(r, ct);
@@ -21,7 +22,8 @@ public sealed class SistemaController(SistemaService sistema, ComunicacionServic
     [HttpPut("mensajes/{id}"), RequierePermiso("comunicacion", "crear")]
     public async Task<IActionResult> EditarMensaje(string id, MensajeInput r, CancellationToken ct) => Ok(new { id = await comunicacion.Guardar(id, r, ct) });
     [HttpDelete("mensajes/{id}"), RequierePermiso("comunicacion", "eliminar")]
-    public async Task<IActionResult> EliminarMensaje(string id, [FromQuery] int version, CancellationToken ct) { await comunicacion.Eliminar(id, version, ct); return NoContent(); }
+    public async Task<IActionResult> EliminarMensaje(string id, [FromQuery] int version,
+        CancellationToken ct) { await comunicacion.Eliminar(id, version, ct); return NoContent(); }
     [HttpPost("solicitudes-cambio"), RequierePermiso("solicitudes", "crear")]
     public async Task<IActionResult> Solicitud(SolicitudCambioInput r, CancellationToken ct) { await gestion.SolicitarCambio(r, ct); return NoContent(); }
     [HttpPut("solicitudes-cambio/{id}"), RequierePermiso("solicitudes", "editar")]
@@ -35,7 +37,8 @@ public sealed class SistemaController(SistemaService sistema, ComunicacionServic
     [HttpPut("plan/{id}"), RequierePermiso("planes", "editar")]
     public async Task<IActionResult> EditarActividad(string id, ActividadInput r, CancellationToken ct) => Ok(new { id = await gestion.Actividad(id, r, ct) });
     [HttpDelete("plan/{id}"), RequierePermiso("planes", "eliminar")]
-    public async Task<IActionResult> EliminarActividad(string id, [FromQuery] int version, CancellationToken ct) { await gestion.EliminarActividad(id, version, ct); return NoContent(); }
+    public async Task<IActionResult> EliminarActividad(string id, [FromQuery] int version,
+        CancellationToken ct) { await gestion.EliminarActividad(id, version, ct); return NoContent(); }
     [HttpPut("derivaciones/{id}"), RequierePermiso("seguimiento", "editar")]
     public async Task<IActionResult> Seguimiento(string id, SeguimientoInput r, CancellationToken ct) { await gestion.Seguimiento(id, r, ct); return NoContent(); }
     [HttpPut("insumos/{id}"), RequierePermiso("integraciones", "editar")]
@@ -49,7 +52,8 @@ public sealed class SistemaController(SistemaService sistema, ComunicacionServic
     [HttpPut("calendario/{id}"), RequierePermiso("calendario", "editar")]
     public Task<System.Text.Json.JsonElement> EditarHorario(string id, CalendarioInput r, CancellationToken ct) => calendario.Guardar(id, r, ct);
     [HttpDelete("calendario/{id}"), RequierePermiso("calendario", "eliminar")]
-    public async Task<IActionResult> EliminarHorario(string id, [FromQuery] int version, CancellationToken ct) { await calendario.Eliminar(id, version, ct); return NoContent(); }
+    public async Task<IActionResult> EliminarHorario(string id, [FromQuery] int version,
+        CancellationToken ct) { await calendario.Eliminar(id, version, ct); return NoContent(); }
     [HttpPost("campanas/{id}/inscripcion"), RequierePermiso("campanas", "crear")]
     public async Task<IActionResult> Inscribir(string id, CancellationToken ct) { await gestion.Inscribir(id, true, ct); return NoContent(); }
     [HttpDelete("campanas/{id}/inscripcion"), RequierePermiso("campanas", "eliminar")]

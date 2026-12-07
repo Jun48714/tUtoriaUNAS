@@ -60,8 +60,8 @@ public sealed class PrecalentamientoApi(IServiceScopeFactory scopes, ILogger<Pre
         accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identidad), RequestServices = sp };
         try
         {
-            if (monitoreo) _ = await sp.GetRequiredService<MonitoreoService>().Escuela(ct);
-            else _ = await sp.GetRequiredService<EstadoTutoriaService>().Obtener(ct, inicioInstitucional: institucional);
+            if (monitoreo) _ = await sp.GetRequiredService<IMonitoreoService>().Escuela(ct);
+            else _ = await sp.GetRequiredService<IEstadoTutoriaService>().Obtener(ct, inicioInstitucional: institucional);
         }
         finally { accessor.HttpContext = null; }
     }

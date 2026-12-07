@@ -62,7 +62,8 @@ public sealed record ResultadoImportacion(bool Importado, int Alumnos, int Docen
     int Escuelas, double Segundos, string Semestre);
 
 /// <summary>Valida el libro y lo guarda en PostgreSQL con instrucciones por lotes dentro de una sola transacción.</summary>
-public sealed class ImportadorPadronService(TutoriaDbContext db, ImportacionesPendientes pendientes, TimeProvider reloj, ILogger<ImportadorPadronService> log)
+public sealed class ImportadorPadronService(TutoriaDbContext db, ImportacionesPendientes pendientes, TimeProvider reloj,
+    ILogger<ImportadorPadronService> log) : IImportadorPadronService
 {
     private const int Lote = 2000;
     private const long ClaveBloqueo = 20261104;
@@ -98,14 +99,16 @@ public sealed class ImportadorPadronService(TutoriaDbContext db, ImportacionesPe
             yaImportado,
             segundosLectura = segundos,
             hojas = new { alumnos = r.TieneAlumnos, docentes = r.TieneDocentes },
-            alumnos = new { filas = r.FilasAlumnos, importables = r.Alumnos, filasExcluidas = r.FilasAlumnosExcluidas, nuevos = r.Alumnos - alumnosExistentes, actualizados = alumnosExistentes, r.SinPpa, r.SinCelular },
+            alumnos = new { filas = r.FilasAlumnos, importables = r.Alumnos, filasExcluidas = r.FilasAlumnosExcluidas,
+                nuevos = r.Alumnos - alumnosExistentes, actualizados = alumnosExistentes, r.SinPpa, r.SinCelular },
             r.Matriculas,
             r.Cursos,
             r.CursosMatriculados,
             r.Horarios,
             r.HorariosDuplicados,
             r.HorariosSinNormalizar,
-            docentes = new { filas = r.FilasDocentes, importables = r.Docentes, excluidos = r.FilasDocentesExcluidas, duplicados = r.DuplicadosDocentes, nuevos = r.Docentes - docentesExistentes, actualizados = docentesExistentes },
+            docentes = new { filas = r.FilasDocentes, importables = r.Docentes, excluidos = r.FilasDocentesExcluidas,
+                duplicados = r.DuplicadosDocentes, nuevos = r.Docentes - docentesExistentes, actualizados = docentesExistentes },
             escuelas = analisis.Escuelas.Select(e => new EscuelaResumen(e.Id, e.Nombre, alumnosPorEscuela.GetValueOrDefault(e.Id), !escuelasRegistradas.Contains(e.Id))),
             advertencias = analisis.Advertencias,
             excluidas = analisis.Excluidas,
@@ -174,7 +177,8 @@ public sealed class ImportadorPadronService(TutoriaDbContext db, ImportacionesPe
             await Lotes("""
                 INSERT INTO "Horarios" ("Id","EstudianteId","SemestreId","Dia","HoraInicio","HoraFin","DatosJson")
                 SELECT j->>'id', j->>'estudianteId', j->>'semestreId', (j->>'dia')::int, j->>'horaInicio', j->>'horaFin', j FROM jsonb_array_elements(@p) j
-                ON CONFLICT ("Id") DO UPDATE SET "DatosJson" = EXCLUDED."DatosJson", "Dia" = EXCLUDED."Dia", "HoraInicio" = EXCLUDED."HoraInicio", "HoraFin" = EXCLUDED."HoraFin"
+                ON CONFLICT ("Id") DO UPDATE SET "DatosJson" = EXCLUDED."DatosJson", "Dia" = EXCLUDED."Dia", "HoraInicio" = EXCLUDED."HoraInicio",
+                    "HoraFin" = EXCLUDED."HoraFin"
                 WHERE "Horarios"."DatosJson" IS DISTINCT FROM EXCLUDED."DatosJson"
                 """, analisis.Horarios, [], ct);
 
@@ -218,10 +222,12 @@ public sealed class ImportadorPadronService(TutoriaDbContext db, ImportacionesPe
                 """, [Json(r), new NpgsqlParameter("id", r.Sha256)], ct);
 
             await Conciliar(analisis, estudiantes, ct);
-            db.Auditoria.Add(new AuditoriaEntity { Fecha = ahora, UsuarioId = actor.Usuario.Id, EscuelaId = actor.EscuelaId, Accion = "padron-importar", RecursoId = r.Sha256[..16], Version = 1 });
+            db.Auditoria.Add(new AuditoriaEntity { Fecha = ahora, UsuarioId = actor.Usuario.Id, EscuelaId = actor.EscuelaId,
+                Accion = "padron-importar", RecursoId = r.Sha256[..16], Version = 1 });
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            log.LogInformation("Padrón importado: {Alumnos} alumnos, {Docentes} docentes, {Matriculas} matrículas, {Horarios} horarios ({Retirados} retirados) en {Segundos:0.0} s",
+            log.LogInformation("Padrón importado: {Alumnos} alumnos, {Docentes} docentes, {Matriculas} matrículas, {Horarios} horarios ({Retirados} "
+                + "retirados) en {Segundos:0.0} s",
                 r.Alumnos, r.Docentes, r.Matriculas, r.Horarios, retirados, cronometro.Elapsed.TotalSeconds);
             return new ResultadoImportacion(true, r.Alumnos, r.Docentes, r.Matriculas, r.Cursos, r.Horarios, retirados, r.Escuelas,
                 Math.Round(cronometro.Elapsed.TotalSeconds, 1), r.Semestre);

@@ -19,7 +19,8 @@ public static class SemillaSistema
             foreach (var item in group.Value.EnumerateArray())
             {
                 var id = Texto(item, "id", Texto(item, "codigo"));
-                if (!await db.Catalogos.AnyAsync(c => c.Tipo == group.Name && c.Id == id, ct)) db.Catalogos.Add(new() { Tipo = group.Name, Id = id, DatosJson = item.GetRawText() });
+                if (!await db.Catalogos.AnyAsync(c => c.Tipo == group.Name && c.Id == id, ct)) db.Catalogos.Add(new() { Tipo = group.Name, Id = id,
+                    DatosJson = item.GetRawText() });
             }
         var personas = await db.Personas.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
         var escuelas = personas.Values.Select(p => p.EscuelaId).Distinct().ToArray();
@@ -33,7 +34,8 @@ public static class SemillaSistema
                 foreach (var scope in group.Name == "insumos" ? escuelas : new string?[] { school })
                 {
                     var key = group.Name == "insumos" ? scope + "|" + id : id;
-                    if (db.Fuentes.Local.Any(f => f.Tipo == group.Name && f.Id == key) || await db.Fuentes.AnyAsync(f => f.Tipo == group.Name && f.Id == key, ct)) continue;
+                    if (db.Fuentes.Local.Any(f => f.Tipo == group.Name && f.Id == key) || await db.Fuentes.AnyAsync(f => f.Tipo == group.Name && f.Id == key,
+                        ct)) continue;
                     var data = item.Deserialize<Dictionary<string, object?>>(JsonDatos.Options)!;
                     data["id"] = key;
                     db.Fuentes.Add(new() { Tipo = group.Name, Id = key, EstudianteId = estudiante.Length == 0 ? null : estudiante,
@@ -45,7 +47,8 @@ public static class SemillaSistema
         {
             if (await db.ConfiguracionPeriodos.AnyAsync(c => c.PeriodoId == p.Id, ct)) continue;
             var sem = root.GetProperty("catalogos").GetProperty("semestres").EnumerateArray().First(s => Texto(s, "id") == p.SemestreId);
-            db.ConfiguracionPeriodos.Add(new() { PeriodoId = p.Id, Inicio = Texto(sem, "inicio"), Fin = Texto(sem, "fin"), EntrevistasHasta = Texto(sem, "inicio"), InformesHasta = Texto(sem, "fin") });
+            db.ConfiguracionPeriodos.Add(new() { PeriodoId = p.Id, Inicio = Texto(sem, "inicio"), Fin = Texto(sem, "fin"),
+                EntrevistasHasta = Texto(sem, "inicio"), InformesHasta = Texto(sem, "fin") });
         }
         foreach (var a in root.GetProperty("actividadesPlan").EnumerateArray())
         {
@@ -62,5 +65,6 @@ public static class SemillaSistema
         db.Catalogos.Add(new() { Tipo = "semilla", Id = "sistema-v1", DatosJson = "{\"ficticio\":true}" });
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
     }
-    private static string Texto(JsonElement item, string key, string fallback = "") => item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? fallback : fallback;
+    private static string Texto(JsonElement item, string key, string fallback = "") => item.TryGetProperty(key,
+        out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? fallback : fallback;
 }

@@ -11,7 +11,7 @@ using TutoriaUNAS.Api.Entities;
 namespace TutoriaUNAS.Api.Services.Accounts;
 
 public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesCuentaService credenciales,
-    SeguridadCuenta seguridad, ColaCorreoCuenta cola, TimeProvider clock, IOptions<CuentasOptions> options)
+    SeguridadCuenta seguridad, ColaCorreoCuenta cola, TimeProvider clock, IOptions<CuentasOptions> options) : IVerificacionCuentaService
 {
     public async Task<CodigoEnCaminoDto> Solicitar(SolicitarCodigoInput input, CancellationToken ct)
     {
@@ -43,9 +43,11 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
             ExigirActivacion(activacion, input.TokenActivacion, ahora);
             var user = await db.Usuarios.SingleAsync(u => u.Id == activacion.UsuarioId, ct);
             var cred = await db.CredencialesCuenta.SingleAsync(c => c.UsuarioId == user.Id, ct);
-            TutoriaError.Exigir(user.Activo && user.Version == activacion.VersionUsuario && cred.TemporalHasta > ahora, "Vuelve a ingresar con tu contraseña temporal.", 409);
+            TutoriaError.Exigir(user.Activo && user.Version == activacion.VersionUsuario && cred.TemporalHasta > ahora,
+                "Vuelve a ingresar con tu contraseña temporal.", 409);
             reto = activacion;
-            foreach (var pendiente in await db.CorreosCuenta.Where(m => m.RetoId == reto.Id && m.Enviado == null && m.Cancelado == null).ToArrayAsync(ct)) { pendiente.Cancelado = ahora; pendiente.ContenidoProtegido = ""; }
+            foreach (var pendiente in await db.CorreosCuenta.Where(m => m.RetoId == reto.Id && m.Enviado == null
+                && m.Cancelado == null).ToArrayAsync(ct)) { pendiente.Cancelado = ahora; pendiente.ContenidoProtegido = ""; }
         }
         else
         {
@@ -62,7 +64,13 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
             else
             {
                 var usuario = (await UsuariosRecuperables(email, ct)).FirstOrDefault();
-                if (usuario is not null) { reto.Rol = usuario.Rol; reto.UsuarioId = usuario.Id; reto.PersonaId = usuario.PersonaId; reto.VersionUsuario = usuario.Version; }
+                if (usuario is not null)
+                {
+                    reto.Rol = usuario.Rol;
+                    reto.UsuarioId = usuario.Id;
+                    reto.PersonaId = usuario.PersonaId;
+                    reto.VersionUsuario = usuario.Version;
+                }
                 else aviso = "sin-cuenta";
             }
             db.RetosCorreo.Add(reto);
@@ -77,7 +85,9 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
             var asunto = recuperacion ? "Recupera tu contraseña · Tutoría UNAS" : "Verifica tu cuenta · Tutoría UNAS";
             var instruccion = recuperacion ? "Tu código para recuperar tu contraseña es" : "Tu código de verificación es";
             cola.Agregar(email, asunto,
-                $"{instruccion}: {codigo}\n\nVence en 10 minutos y solo puede utilizarse una vez. No lo compartas.\nSi no solicitaste esta operación, ignora este correo.\n\nTutoría UNAS", reto.Expira, reto.UsuarioId, reto.Id,
+                $"{instruccion}: {codigo}\n\nVence en 10 minutos y solo puede utilizarse una vez. No lo compartas.\nSi no solicitaste esta operación, "
+                    + "ignora este correo.\n\nTutoría UNAS",
+                    reto.Expira, reto.UsuarioId, reto.Id,
                 new MensajeCorreo(recuperacion ? "recuperacion" : "verificacion", null,
                     recuperacion ? "Ingresa este código para elegir una contraseña nueva." : "Ingresa este código en Tutoría UNAS para verificar tu cuenta.",
                     Codigo: codigo, Vigencia: "10 minutos", Boton: "Copiar código", Enlace: PlantillaCorreo.EnlaceCopiar(options.Value.UrlAcceso, codigo),
@@ -127,7 +137,8 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
             where c.CorreoNormalizado == email select new { c.Verificada, u.Activo }).ToArrayAsync(ct);
         if (cuentas.Length == 0) return new("sin-cuenta", "No hay una cuenta con este correo.");
         if (!cuentas.Any(c => c.Verificada)) return new("sin-verificar", "Tu cuenta aún no está activada. Ingresa con tu contraseña temporal.");
-        return cuentas.Any(c => c.Verificada && c.Activo) ? new("ok", "Cuenta encontrada.") : new("deshabilitada", "Esta cuenta está deshabilitada. Consulta a coordinación.");
+        return cuentas.Any(c => c.Verificada && c.Activo) ? new("ok", "Cuenta encontrada.") : new("deshabilitada",
+            "Esta cuenta está deshabilitada. Consulta a coordinación.");
     }
 
     private (string Asunto, string Cuerpo, MensajeCorreo Plantilla) MensajeSinCodigo(string aviso, string proposito, string rol)
@@ -139,15 +150,19 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
         return aviso switch
         {
             "cuenta-existente" => ("Ya tienes una cuenta · Tutoría UNAS",
-                $"Recibimos una solicitud para crear una cuenta con este correo, pero ya existe una con el perfil de {perfil}.\n\nInicia sesión aquí: {login}\nSi olvidaste tu contraseña, usa «¿Olvidaste tu clave?» en esa misma página." + cierre,
+                $"Recibimos una solicitud para crear una cuenta con este correo, pero ya existe una con el perfil de {perfil}.\n\nInicia sesión aquí: "
+                    + $"{login}\nSi olvidaste tu contraseña, usa «¿Olvidaste tu clave?» en esa misma página." + cierre,
                 new MensajeCorreo("cuenta-existente", null, "Este correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.",
                     Boton: "Iniciar sesión", Enlace: login, Nota: "Si no lo pediste, ignora este correo.")),
             "sin-cuenta" => ("Recuperación de contraseña · Tutoría UNAS",
-                $"Recibimos una solicitud para recuperar la contraseña de este correo, pero no hay una cuenta activa asociada a él.\n\n• Si aún no creaste tu cuenta, hazlo aquí: {crear}\n• Si tu cuenta está deshabilitada, comunícate con coordinación." + cierre,
+                $"Recibimos una solicitud para recuperar la contraseña de este correo, pero no hay una cuenta activa asociada a él.\n\n• Si aún no "
+                    + $"creaste tu cuenta, hazlo aquí: {crear}\n• Si tu cuenta está deshabilitada, comunícate con coordinación." + cierre,
                 new MensajeCorreo("sin-cuenta", null, "No hay una cuenta activa con este correo. Créala o comunícate con coordinación.",
                     Boton: "Crear mi cuenta", Enlace: crear, Nota: "Si no lo pediste, ignora este correo.")),
             _ => ("Solicitud de cuenta · Tutoría UNAS",
-                $"Recibimos una solicitud para crear una cuenta con este correo, pero no encontramos una ficha activa de {perfil} asociada a él en el padrón de la universidad.\n\nComunícate con la coordinación de tutoría de tu escuela profesional para que verifiquen tu registro. Cuando figures en el padrón podrás crear tu cuenta en {crear}." + cierre,
+                $"Recibimos una solicitud para crear una cuenta con este correo, pero no encontramos una ficha activa de {perfil} asociada a él en el "
+                    + $"padrón de la universidad.\n\nComunícate con la coordinación de tutoría de tu escuela profesional para que verifiquen tu "
+                    + $"registro. Cuando figures en el padrón podrás crear tu cuenta en {crear}." + cierre,
                 new MensajeCorreo("fuera-padron", null, "No figuras en el padrón. Pide a la coordinación de tu escuela que revise tu registro.",
                     Nota: "Si no lo pediste, ignora este correo.")),
         };
@@ -162,7 +177,9 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
         ExigirActivacion(reto, prueba, clock.GetUtcNow()); return reto;
     }
     private static void ExigirActivacion(RetoCorreoEntity r, string? prueba, DateTimeOffset ahora) =>
-        TutoriaError.Exigir(r.Consumido is null && r.Creado.AddMinutes(15) > ahora && prueba is { Length: 64 } && SeguridadCuenta.Iguales(r.PruebaHash, SeguridadCuenta.Hash(prueba)), "Vuelve a ingresar con tu contraseña temporal.", 401);
+        TutoriaError.Exigir(r.Consumido is null && r.Creado.AddMinutes(15) > ahora && prueba is { Length: 64 } && SeguridadCuenta.Iguales(r.PruebaHash,
+            SeguridadCuenta.Hash(prueba)),
+            "Vuelve a ingresar con tu contraseña temporal.", 401);
 
     public async Task<CodigoValidadoDto> Confirmar(ConfirmarCodigoInput input, CancellationToken ct)
     {
@@ -173,7 +190,8 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
         var reto = await db.RetosCorreo.SingleAsync(r => r.Id == input.RetoId, ct);
         var ahora = clock.GetUtcNow();
         if (reto.Proposito == "activacion") ExigirActivacion(reto, input.TokenActivacion, ahora);
-        TutoriaError.Exigir(reto.Consumido is null && reto.Verificado is null && reto.Expira > ahora && reto.Intentos < 5 && reto.UltimoEnvio is not null, SeguridadCuenta.CodigoInvalido);
+        TutoriaError.Exigir(reto.Consumido is null && reto.Verificado is null && reto.Expira > ahora && reto.Intentos < 5 && reto.UltimoEnvio is not null,
+            SeguridadCuenta.CodigoInvalido);
         reto.Intentos++;
         var valido = input.Codigo.Length == 6 && SeguridadCuenta.Iguales(reto.CodigoHash, seguridad.HashCodigo(reto.Id, input.Codigo)) && reto.PersonaId is not null;
         if (!valido) { await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); throw new TutoriaError(400, SeguridadCuenta.CodigoInvalido); }
@@ -193,7 +211,10 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
         await using var tx = await credenciales.Bloquear(existente.Correo, ct);
         var reto = await db.RetosCorreo.SingleAsync(r => r.Id == input.RetoId, ct);
         var ahora = clock.GetUtcNow();
-        TutoriaError.Exigir(reto.Verificado is not null && reto.Consumido is null && reto.Expira > ahora && input.Ticket.Length == 64 && SeguridadCuenta.Iguales(reto.TicketHash, SeguridadCuenta.Hash(input.Ticket)), "La verificación venció. Solicita un nuevo código.");
+        TutoriaError.Exigir(reto.Verificado is not null && reto.Consumido is null && reto.Expira > ahora && input.Ticket.Length == 64
+            && SeguridadCuenta.Iguales(reto.TicketHash,
+            SeguridadCuenta.Hash(input.Ticket)),
+            "La verificación venció. Solicita un nuevo código.");
         UsuarioEntity? destino = null;
         if (reto.Proposito == "recuperacion")
         {
@@ -203,27 +224,36 @@ public sealed class VerificacionCuentaService(TutoriaDbContext db, CredencialesC
             TutoriaError.Exigir(destino is not null, "Elige el perfil cuya contraseña vas a recuperar.");
         }
         var persona = await db.Personas.SingleAsync(p => p.Id == (destino != null ? destino.PersonaId : reto.PersonaId), ct);
-        TutoriaError.Exigir(persona.Activa && JsonDatos.Texto(persona.DatosJson, "correo").Trim().Equals(reto.Correo, StringComparison.OrdinalIgnoreCase), "La vinculación institucional cambió. Consulta a coordinación.", 409);
+        TutoriaError.Exigir(persona.Activa && JsonDatos.Texto(persona.DatosJson, "correo").Trim().Equals(reto.Correo,
+            StringComparison.OrdinalIgnoreCase),
+            "La vinculación institucional cambió. Consulta a coordinación.", 409);
         UsuarioEntity user;
         if (reto.Proposito == "registro")
         {
             TutoriaError.Exigir(reto.Rol is "estudiante" or "tutor" && persona.Tipo == reto.Rol, "El perfil no corresponde al padrón.", 403);
             TutoriaError.Exigir(!await db.CredencialesCuenta.AnyAsync(c => c.CorreoNormalizado == reto.Correo && c.Rol == reto.Rol, ct) &&
-                !await db.Usuarios.AnyAsync(u => u.PersonaId == persona.Id && u.Rol == reto.Rol && u.Issuer == SeguridadCuenta.Issuer, ct), "Ya existe una cuenta para este correo y perfil. Inicia sesión o recupera tu contraseña.", 409);
+                !await db.Usuarios.AnyAsync(u => u.PersonaId == persona.Id && u.Rol == reto.Rol && u.Issuer == SeguridadCuenta.Issuer, ct),
+                    "Ya existe una cuenta para este correo y perfil. Inicia sesión o recupera tu contraseña.", 409);
             user = credenciales.Crear(persona, reto.Correo, reto.Rol, input.Password, false);
         }
         else
         {
             user = destino ?? await db.Usuarios.SingleAsync(u => u.Id == reto.UsuarioId, ct);
             var cred = await db.CredencialesCuenta.SingleAsync(c => c.UsuarioId == user.Id, ct);
-            TutoriaError.Exigir(user.Activo && (user.Id != reto.UsuarioId || user.Version == reto.VersionUsuario) && (reto.Proposito != "activacion" || cred.TemporalHasta > ahora), "La cuenta cambió. Vuelve a iniciar la verificación.", 409);
+            TutoriaError.Exigir(user.Activo && (user.Id != reto.UsuarioId || user.Version == reto.VersionUsuario)
+                && (reto.Proposito != "activacion" || cred.TemporalHasta > ahora),
+                "La cuenta cambió. Vuelve a iniciar la verificación.", 409);
             TutoriaError.Exigir(!credenciales.PasswordValida(cred, input.Password), "Elige una contraseña diferente de la anterior.");
             credenciales.CambiarPassword(cred, input.Password); cred.Verificada = true; cred.CambioObligatorio = false; cred.TemporalHasta = null;
             cred.IntentosFallidos = 0; cred.BloqueadaHasta = null; user.Version++;
         }
         reto.Consumido = ahora; reto.TicketHash = null; reto.PruebaHash = null;
-        db.Auditoria.Add(new() { Fecha = ahora, UsuarioId = user.Id, EscuelaId = user.EscuelaId, Accion = "completar-" + reto.Proposito, RecursoId = user.Id, Version = user.Version });
-        cola.Agregar(reto.Correo, "Cuenta verificada · Tutoría UNAS", $"Tu cuenta institucional de Tutoría UNAS se verificó y su contraseña quedó establecida.\n\nAcceso: {options.Value.UrlAcceso}\nNo respondas este correo con tu contraseña. Si no realizaste la operación, comunícate con coordinación.", ahora.AddDays(1), user.Id, null,
+        db.Auditoria.Add(new() { Fecha = ahora, UsuarioId = user.Id, EscuelaId = user.EscuelaId, Accion = "completar-" + reto.Proposito,
+            RecursoId = user.Id, Version = user.Version });
+        cola.Agregar(reto.Correo, "Cuenta verificada · Tutoría UNAS",
+            $"Tu cuenta institucional de Tutoría UNAS se verificó y su contraseña quedó establecida.\n\nAcceso: {options.Value.UrlAcceso}\nNo "
+                + "respondas este correo con tu contraseña. Si no realizaste la operación, comunícate con coordinación.",
+            ahora.AddDays(1), user.Id, null,
             new MensajeCorreo("verificada", null, "Tu cuenta está lista. Ya puedes ingresar.", Boton: "Ingresar", Enlace: options.Value.UrlAcceso));
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         return new(user.Identificador, user.Rol, !user.Activo || user.EscuelaId.Length == 0);

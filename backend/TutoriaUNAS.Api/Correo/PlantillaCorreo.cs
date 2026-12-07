@@ -155,7 +155,8 @@ public static class PlantillaCorreo
             </table>
             </div>
             <!--[if mso]></td></tr></table><![endif]-->
-            <p style="max-width:580px;margin:6px auto 0;padding:0 8px;font-family:{Cuerpo};font-size:11.5px;line-height:1.6;color:#8a9a8f;text-align:center">Universidad Nacional Agraria de la Selva · Tingo María<br>Mensaje automático, no respondas a este correo.</p>
+            <p style="max-width:580px;margin:6px auto 0;padding:0 8px;font-family:{Cuerpo};font-size:11.5px;line-height:1.6;color:#8a9a8f;text-align:center">Universidad Nacional Agraria de la Selva · Tingo María<br>Mensaje automático,
+                no respondas a este correo.</p>
             </td></tr></table>
             </body></html>
             """);
@@ -171,20 +172,39 @@ public static class PlantillaCorreo
     /// <summary>Un ejemplo ficticio de cada aviso, para revisar la plantilla en un buzón real (--probar-correo --plantillas) y en las pruebas.</summary>
     public static IEnumerable<(string Asunto, MensajeCorreo Mensaje)> Ejemplos(string url) =>
     [
-        ("Verifica tu cuenta · Tutoría UNAS", new("verificacion", null, "Ingresa este código en Tutoría UNAS para verificar tu cuenta.", Codigo: "482915", Vigencia: "10 minutos", Boton: "Copiar código", Enlace: EnlaceCopiar(url, "482915"), Nota: "Si no lo pediste, ignora este correo.")),
-        ("Recupera tu contraseña · Tutoría UNAS", new("recuperacion", null, "Ingresa este código para elegir una contraseña nueva.", Codigo: "730264", Vigencia: "10 minutos", Boton: "Copiar código", Enlace: EnlaceCopiar(url, "730264"), Nota: "Si no lo pediste, ignora este correo.")),
-        ("Tu acceso temporal · Tutoría UNAS", new("acceso", null, "Coordinación creó tu cuenta. Entra con esta contraseña temporal y luego elige la tuya.", [new("Contraseña temporal", "UNAS-7F3A9C21B4D8E5A0C1B2D3F4", Mono: true, EnlaceCopiar: EnlaceCopiarClave(url, "UNAS-7F3A9C21B4D8E5A0C1B2D3F4"))], Vigencia: "48 horas", Boton: "Ir a Tutoría UNAS", Enlace: url, Nota: "No la compartas con nadie.")),
+        ("Verifica tu cuenta · Tutoría UNAS",
+            new("verificacion", null, "Ingresa este código en Tutoría UNAS para verificar tu cuenta.", Codigo: "482915", Vigencia: "10 minutos",
+                Boton: "Copiar código", Enlace: EnlaceCopiar(url, "482915"), Nota: "Si no lo pediste, ignora este correo.")),
+        ("Recupera tu contraseña · Tutoría UNAS",
+            new("recuperacion", null, "Ingresa este código para elegir una contraseña nueva.", Codigo: "730264", Vigencia: "10 minutos",
+                Boton: "Copiar código", Enlace: EnlaceCopiar(url, "730264"), Nota: "Si no lo pediste, ignora este correo.")),
+        ("Tu acceso temporal · Tutoría UNAS",
+            new("acceso", null, "Coordinación creó tu cuenta. Entra con esta contraseña temporal y luego elige la tuya.",
+                [new("Contraseña temporal", "UNAS-7F3A9C21B4D8E5A0C1B2D3F4", Mono: true,
+                    EnlaceCopiar: EnlaceCopiarClave(url, "UNAS-7F3A9C21B4D8E5A0C1B2D3F4"))],
+                Vigencia: "48 horas", Boton: "Ir a Tutoría UNAS", Enlace: url, Nota: "No la compartas con nadie.")),
         ("Cuenta verificada · Tutoría UNAS", new("verificada", null, "Tu cuenta está lista. Ya puedes ingresar.", Boton: "Ingresar", Enlace: url)),
-        ("Tu cuenta fue habilitada · Tutoría UNAS", new("habilitada", null, "Coordinación habilitó tu acceso. Ingresa con tu contraseña de siempre.", Boton: "Ingresar", Enlace: url)),
-        ("Tu cuenta fue rehabilitada · Tutoría UNAS", new("rehabilitada", null, "Coordinación volvió a habilitar tu acceso. Ingresa con tu contraseña de siempre.", Boton: "Ingresar", Enlace: url)),
+        ("Tu cuenta fue habilitada · Tutoría UNAS",
+            new("habilitada", null, "Coordinación habilitó tu acceso. Ingresa con tu contraseña de siempre.", Boton: "Ingresar", Enlace: url)),
+        ("Tu cuenta fue rehabilitada · Tutoría UNAS",
+            new("rehabilitada", null, "Coordinación volvió a habilitar tu acceso. Ingresa con tu contraseña de siempre.", Boton: "Ingresar",
+                Enlace: url)),
         ("Tu cuenta fue deshabilitada · Tutoría UNAS", new("baja", null, "Coordinación deshabilitó tu acceso. Si crees que es un error, comunícate con tu escuela.")),
-        ("Fuiste designado coordinador de escuela · Tutoría UNAS", new("coordinador", null, "Ahora puedes ver el monitoreo de tu escuela. Vuelve a iniciar sesión para verlo.", Boton: "Ver el monitoreo", Enlace: url)),
+        ("Fuiste designado coordinador de escuela · Tutoría UNAS",
+            new("coordinador", null, "Ahora puedes ver el monitoreo de tu escuela. Vuelve a iniciar sesión para verlo.", Boton: "Ver el monitoreo",
+                Enlace: url)),
         ("Ya no eres coordinador de escuela · Tutoría UNAS", new("coordinador-retirado", null, "Sigues con tu panel de docente tutor.")),
         ("Tienes actividades pendientes · Tutoría UNAS", new("pendientes", null, "Tienes tareas por completar en Tutoría UNAS.",
             [new("Venció el 25 nov", "Evaluación de la sesión", Alerta: true), new("Vence hoy", "Entrevista inicial", Alerta: true), new("Vence el 4 dic", "Ficha de seguimiento")], Boton: "Completar ahora", Enlace: url)),
-        ("Ya tienes una cuenta · Tutoría UNAS", new("cuenta-existente", null, "Este correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.", Boton: "Iniciar sesión", Enlace: url, Nota: "Si no lo pediste, ignora este correo.")),
-        ("Recuperación de contraseña · Tutoría UNAS", new("sin-cuenta", null, "No hay una cuenta activa con este correo. Créala o comunícate con coordinación.", Boton: "Crear mi cuenta", Enlace: url, Nota: "Si no lo pediste, ignora este correo.")),
-        ("Solicitud de cuenta · Tutoría UNAS", new("fuera-padron", null, "No figuras en el padrón. Pide a la coordinación de tu escuela que revise tu registro.", Nota: "Si no lo pediste, ignora este correo.")),
+        ("Ya tienes una cuenta · Tutoría UNAS",
+            new("cuenta-existente", null, "Este correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.", Boton: "Iniciar sesión",
+                Enlace: url, Nota: "Si no lo pediste, ignora este correo.")),
+        ("Recuperación de contraseña · Tutoría UNAS",
+            new("sin-cuenta", null, "No hay una cuenta activa con este correo. Créala o comunícate con coordinación.", Boton: "Crear mi cuenta",
+                Enlace: url, Nota: "Si no lo pediste, ignora este correo.")),
+        ("Solicitud de cuenta · Tutoría UNAS",
+            new("fuera-padron", null, "No figuras en el padrón. Pide a la coordinación de tu escuela que revise tu registro.",
+                Nota: "Si no lo pediste, ignora este correo.")),
     ];
 
     /// <summary>Página del portal que copia el código al portapapeles. El código va después de «#»: no llega al servidor.</summary>
