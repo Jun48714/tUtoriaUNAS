@@ -6,6 +6,7 @@ import type * as ApiClient from '../../services/apiClient';
 import type { AvisoPat, PlanAccion } from '../../types/planAccion';
 import { AvisoPlanAccion } from './AvisoPlanAccion';
 import { DocumentoPlan } from './DocumentoPlan';
+import { EditorMeses } from './EditorMeses';
 import { ListaPendientes } from './ListaPendientes';
 
 // jsdom no implementa el elemento dialog que usa Sheet.
@@ -236,5 +237,92 @@ describe('Documento del plan', () => {
     expect(screen.getAllByLabelText(/Se ejecuta en/)).toHaveLength(2);
     expect(screen.getByText('Por asignar')).toBeInTheDocument();
     expect(screen.getByText('Anidada')).toBeInTheDocument();
+  });
+});
+describe('Editor de meses del plan', () => {
+  const plan: PlanAccion = {
+    escuelaId: 'E-PRB',
+    unidad: 'Escuela Profesional de Prueba',
+    facultad: 'Facultad de Prueba',
+    anio: 2027,
+    version: 2,
+    actualizado: null,
+    secciones: [],
+    actividades: [
+      {
+        semestre: 'I',
+        actividad: 'Tutorías grupales e individuales',
+        responsable: 'Docentes tutores',
+        detalle: '',
+        meses: [4, 5],
+        origen: 'institucional',
+        clave: 'i0',
+      },
+      {
+        semestre: 'II',
+        actividad: 'Feria ficticia de tutoría',
+        responsable: 'Comisión Permanente de Tutoría',
+        detalle: 'Meta ficticia',
+        meses: [9, 10],
+        origen: 'escuela',
+        clave: 'act-PLAN-E-IIS-1',
+      },
+    ],
+    tutores: [],
+    tutorados: [],
+    ingresantes: '',
+    pendientes: [],
+    puedeEditar: true,
+  };
+
+  function montar() {
+    const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={cliente}>
+        <MemoryRouter>
+          <EditorMeses plan={plan} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    api.llamadas = [];
+  });
+
+  it('lista las actividades institucionales y las propias de la escuela', () => {
+    montar();
+    expect(screen.getByText('Tutorías grupales e individuales')).toBeInTheDocument();
+    expect(screen.getByText('Feria ficticia de tutoría')).toBeInTheDocument();
+    expect(screen.getByText('Propia de la escuela')).toBeInTheDocument();
+  });
+
+  it('guarda solo las actividades que cambiaron', async () => {
+    montar();
+    const guardar = screen.getByRole('button', { name: /Guardar meses/ });
+    expect(guardar).toBeDisabled();
+
+    const fila = screen.getByText('Tutorías grupales e individuales').closest('.pat-meses__fila');
+    fireEvent.click(within(fila as HTMLElement).getByLabelText('Jun'));
+    expect(guardar).toBeEnabled();
+    fireEvent.click(guardar);
+
+    await waitFor(() =>
+      expect(api.llamadas.find((l) => l.method === 'PUT')).toMatchObject({
+        path: '/api/plan-accion/meses?anio=2027',
+        body: { version: 2, meses: { i0: [4, 5, 6] } },
+      }),
+    );
+  });
+
+  it('no deja guardar una actividad sin meses', () => {
+    montar();
+    const fila = screen.getByText('Feria ficticia de tutoría').closest('.pat-meses__fila');
+    fireEvent.click(within(fila as HTMLElement).getByLabelText('Set'));
+    fireEvent.click(within(fila as HTMLElement).getByLabelText('Oct'));
+    expect(
+      screen.getByText('Cada actividad debe tener al menos un mes marcado.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Guardar meses/ })).toBeDisabled();
   });
 });

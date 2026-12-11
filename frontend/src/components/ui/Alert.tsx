@@ -39,12 +39,12 @@ export function Alert({ tone = 'info', title, children }: AlertProps) {
             {title}
             <span className="sr-only"> · Ver explicación</span>
           </summary>
-          <p>{children}</p>
+          <div className="alert__texto">{children}</div>
         </details>
       ) : (
         <div>
           {title && <strong>{title}</strong>}
-          <p>{children}</p>
+          <div className="alert__texto">{children}</div>
         </div>
       )}
     </div>

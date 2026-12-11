@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TutoriaUNAS.Api.Data;
 using TutoriaUNAS.Api.DTOs;
+using TutoriaUNAS.Api.Entities;
 using TutoriaUNAS.Api.Services;
 
 namespace TutoriaUNAS.Api.Tests;
@@ -102,6 +103,39 @@ public sealed class PlanAccionTests(PostgresFixture fixture) : IClassFixture<Pos
             (await comision.PutAsJsonAsync("/api/plan-accion/textos", new { version = 0, textos = new { presentacion } })).StatusCode);
         var restaurado = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/textos", new { version = 1, textos = new { presentacion = "" } }));
         Assert.False(restaurado.Secciones.Single(s => s.Clave == "presentacion").Editada);
+
+        var tutorias = restaurado.Actividades.Single(a => a.Actividad == "Tutorías grupales e individuales" && a.Semestre == "I");
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await comision.PutAsJsonAsync("/api/plan-accion/meses", new { version = restaurado.Version, meses = new Dictionary<string, int[]> { [tutorias.Clave!] = [9] } })).StatusCode);
+        var conMeses = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/meses",
+            new { version = restaurado.Version, meses = new Dictionary<string, int[]> { [tutorias.Clave!] = [5, 4] } }));
+        Assert.Equal([4, 5], conMeses.Actividades.Single(a => a.Clave == tutorias.Clave).Meses);
+        var sinEditar = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/meses",
+            new { version = conMeses.Version, meses = new Dictionary<string, int[]> { [tutorias.Clave!] = tutorias.Meses } }));
+        Assert.Equal(tutorias.Meses, sinEditar.Actividades.Single(a => a.Clave == tutorias.Clave).Meses);
+
+        await using (var scope = fixture.App.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TutoriaDbContext>();
+            db.ActividadesPlan.Add(new ActividadPlanEntity
+            {
+                Id = "PLAN-PRUEBA-MESES", EscuelaId = "E-IIS", SemestreId = "2026-II", ResponsableId = "DOC-0421",
+                Actividad = "Feria ficticia de tutoría", Meta = "Meta ficticia", FechaInicio = $"{conMeses.Anio}-09-04",
+                FechaFin = $"{conMeses.Anio}-11-20", Evidencia = "Evidencia ficticia", Aprobacion = "Aprobación ficticia",
+            });
+            await db.SaveChangesAsync();
+        }
+        var conPropia = await Ok<PlanAccionDto>(await comision.GetAsync("/api/plan-accion"));
+        var propia = Assert.Single(conPropia.Actividades, a => a.Origen == "escuela");
+        Assert.Equal([9, 10, 11], propia.Meses);
+        Assert.Equal(HttpStatusCode.BadRequest, (await comision.PutAsJsonAsync("/api/plan-accion/meses",
+            new { version = conPropia.Version, meses = new Dictionary<string, int[]> { [propia.Clave!] = [4] } })).StatusCode);
+        var movida = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/meses",
+            new { version = conPropia.Version, meses = new Dictionary<string, int[]> { [propia.Clave!] = [10] } }));
+        Assert.Equal([10], movida.Actividades.Single(a => a.Clave == propia.Clave).Meses);
+        var igualada = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/meses",
+            new { version = movida.Version, meses = new Dictionary<string, int[]> { [propia.Clave!] = [9, 10, 11] } }));
+        Assert.Equal([9, 10, 11], igualada.Actividades.Single(a => a.Clave == propia.Clave).Meses);
 
         var actual = await Ok<AportePatDto>(await comision.GetAsync("/api/plan-accion/mi-aporte"));
         await Ok<AportePatDto>(await comision.PutAsJsonAsync("/api/plan-accion/mi-aporte", new

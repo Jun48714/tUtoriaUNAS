@@ -856,3 +856,30 @@ mapeo de secciones en `docs/PLAN_ACCION_TUTORIAL.md`.
   mismo patrón que `formato-oficial.css`), sin `scrollbar-gutter`, con márgenes APA de 2,54 cm y portada de
   245 mm. Verificado con Playwright (`page.pdf`): 18 hojas, portada en una sola y sin cortes.
 
+## 32. Meses de las actividades del plan editables (11 de diciembre de 2026, sin commit)
+
+Pedido del usuario: «si hay pa editar alguna actividad respecto al mes, ¿cómo hago en sí?». Antes solo la
+plantilla definía las X; la Comisión no podía moverlas.
+
+- Backend: `PUT api/plan-accion/meses` (cuerpo `{ version, meses: { clave: [3..12] } }`). Los meses se
+  guardan en el mismo `TextosJson` del plan, con prefijo `meses.` y la clave de la actividad: `i{n}` para
+  las institucionales y `act-{id}` para las propias de la escuela. Se exige al menos un mes y que caigan en el
+  semestre de la actividad (I: marzo–julio, II: agosto–diciembre); si lo marcado coincide con la plantilla o con
+  las fechas de la actividad, la clave se borra y vuelve a seguir el criterio general.
+- Frontend: tarjeta **Meses de las actividades** (`components/planAccion/EditorMeses.tsx`) debajo de «Textos»,
+  con las actividades agrupadas por semestre. Las propias llevan la etiqueta «Propia de la escuela». Solo se
+  envía lo que cambió y el guardado recarga el plan, la vista previa y el Word. Para la cuenta de coordinación,
+  la tarjeta enlaza a **Plan e informe de tutoría** (`/coordinacion/plan`), donde se crean y editan las
+  actividades propias (fechas, responsable, meta, avance); las institucionales no se editan porque son plantilla.
+- Arreglos de paso: las dos tarjetas editoras compartían `key={plan.version}` (React las avisaba como claves
+  duplicadas) y `Alert` metía contenido de bloque dentro de un `<p>` (HTML inválido en «Falta completar» y en
+  los errores). Ahora `Alert` usa `.alert__texto`. Para la cuenta de administración institucional sin escuela
+  elegida, el error del plan explica que se elija en el selector «Escuela» de la barra superior.
+- Verificado: 13/13 pruebas del PAT contra PostgreSQL local (`scripts/Test-Postgres.ps1`), incluida una actividad
+  propia creada en la prueba (guardar, rechazar un mes de otro semestre, volver a las fechas); 7/7 del plan en el
+  frontend (3 nuevas del editor); build, lint y formato. En el navegador (Playwright, cuenta
+  `coordinacion.tutoria` + escuela E-IIS) se desmarcó julio de «Tutorías grupales e individuales» y octubre de una
+  actividad propia: la X se movió en la vista previa y el `PUT` respondió 200. La actividad de prueba se borró
+  después.
+- Pendiente: commit y despliegue; el semestre de una actividad propia sigue saliendo de su fecha de inicio, así
+  que para pasarla de semestre hay que cambiar sus fechas en «Plan e informe de tutoría».

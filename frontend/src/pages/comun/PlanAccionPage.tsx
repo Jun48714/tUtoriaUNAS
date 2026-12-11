@@ -14,6 +14,7 @@ import { Stat } from '../../components/ui/Stat';
 import { Badge } from '../../components/ui/StatusBadge';
 import { Tabs } from '../../components/ui/Tabs';
 import { DocumentoPlan } from '../../components/planAccion/DocumentoPlan';
+import { EditorMeses } from '../../components/planAccion/EditorMeses';
 import { FormAporteTutor } from '../../components/planAccion/FormAporteTutor';
 import { useAuth } from '../../hooks/useAuth';
 import { useMiAportePlan, usePlanAccion, useRefrescarPlan } from '../../hooks/usePlanAccion';
@@ -28,14 +29,17 @@ function ErrorCarga({
   titulo,
   error,
   reintentar,
+  ayuda,
 }: {
   titulo: string;
   error: Error | null;
   reintentar(): void;
+  ayuda?: string;
 }) {
   return (
     <Alert tone="riesgo" title={titulo}>
       <p>{error?.message ?? 'Inténtalo nuevamente.'}</p>
+      {ayuda && <p>{ayuda}</p>}
       <button type="button" className="btn btn-falcon-default" onClick={reintentar}>
         Reintentar
       </button>
@@ -274,7 +278,13 @@ function EditorTextos({ plan }: { plan: PlanAccion }) {
   );
 }
 
-function PlanEscuela({ plan }: { plan: PlanAccion }) {
+function PlanEscuela({
+  plan,
+  enlaceActividades,
+}: {
+  plan: PlanAccion;
+  enlaceActividades?: boolean;
+}) {
   const horarios = plan.pendientes.find((p) => p.id === 'horarios');
   const asignaciones = plan.pendientes.find((p) => p.id === 'asignaciones');
   const faltantes = plan.pendientes.filter((p) => !p.completo);
@@ -327,7 +337,14 @@ function PlanEscuela({ plan }: { plan: PlanAccion }) {
           />
         </CardBody>
       </Card>
-      {plan.puedeEditar && <EditorTextos key={plan.version} plan={plan} />}
+      {plan.puedeEditar && <EditorTextos key={`textos-${plan.version}`} plan={plan} />}
+      {plan.puedeEditar && (
+        <EditorMeses
+          key={`meses-${plan.version}`}
+          plan={plan}
+          enlaceActividades={enlaceActividades}
+        />
+      )}
       <Card>
         <CardHead title="Vista previa" />
         <CardBody>
@@ -424,7 +441,7 @@ export function PlanAccionPage() {
       <PageHeading
         eyebrow="Plan de Acción Tutorial"
         title={plan.data ? `Plan de acción tutorial ${plan.data.anio}` : 'Plan de acción tutorial'}
-        description={verPlan ? plan.data?.unidad : undefined}
+        description={esComision ? plan.data?.unidad : undefined}
         actions={verPlan && plan.data ? <AccionesPlan plan={plan.data} /> : undefined}
       />
       {esTutor && esComision && (
@@ -446,9 +463,14 @@ export function PlanAccionPage() {
             titulo="No se cargó el plan"
             error={plan.error}
             reintentar={() => void plan.refetch()}
+            ayuda={
+              user?.adminInstitucional
+                ? 'Elige la escuela en el selector «Escuela» de la barra superior: el plan es de una escuela a la vez.'
+                : undefined
+            }
           />
         ) : (
-          <PlanEscuela plan={plan.data} />
+          <PlanEscuela plan={plan.data} enlaceActividades={user?.role === 'coordinacion'} />
         )
       ) : esTutor ? (
         <MisDatos />

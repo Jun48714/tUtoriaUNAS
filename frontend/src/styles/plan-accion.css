@@ -152,6 +152,61 @@
   justify-self: start;
 }
 
+/* Editor de meses -------------------------------------------------------- */
+.pat-meses {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pat-meses__grupo h3 {
+  margin: 0 0 4px;
+  color: var(--green-800);
+  font-size: 0.85rem;
+}
+
+.pat-meses__fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ink-200);
+  font-size: 0.85rem;
+}
+
+.pat-meses__fila > span:first-child {
+  flex: 1 1 280px;
+}
+
+.pat-meses__origen {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ink-100);
+  color: var(--ink-600);
+  font-size: 0.68rem;
+  font-style: normal;
+  vertical-align: 1px;
+}
+
+.pat-meses__checks {
+  display: flex;
+  gap: 12px;
+}
+
+.pat-meses__checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
 /* Hoja del documento: APA 7 --------------------------------------------------- */
 .pat-doc {
   max-width: 816px;

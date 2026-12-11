@@ -14,6 +14,8 @@ export interface ActividadPat {
   detalle: string;
   meses: number[];
   origen: 'institucional' | 'escuela';
+  /** Solo las institucionales (i0, i1…): es la clave para editar sus meses. */
+  clave?: string | null;
 }
 
 export interface TutorPat {

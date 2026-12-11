@@ -12,6 +12,9 @@ export const obtenerPlanAccion = (anio?: number, signal?: AbortSignal) =>
 export const guardarTextosPlan = (anio: number, version: number, textos: Record<string, string>) =>
   apiJson<PlanAccion>(conAnio(`${BASE}/textos`, anio), 'PUT', { version, textos });
 
+export const guardarMesesPlan = (anio: number, version: number, meses: Record<string, number[]>) =>
+  apiJson<PlanAccion>(conAnio(`${BASE}/meses`, anio), 'PUT', { version, meses });
+
 export const obtenerMiAporte = (anio?: number, signal?: AbortSignal) =>
   apiJson<AportePat>(conAnio(`${BASE}/mi-aporte`, anio), 'GET', undefined, signal);
 

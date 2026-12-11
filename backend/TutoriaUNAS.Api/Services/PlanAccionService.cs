@@ -78,6 +78,105 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         return await Armar(actor.EscuelaId, anioPlan, ct);
     }
 
+    /// <summary>
+    /// La Comisión mueve las X de las actividades del plan. Los meses editados se guardan junto a los textos
+    /// (clave "meses.{clave}"); los que coinciden con la plantilla o con las fechas de la actividad no se guardan,
+    /// así esa actividad sigue el criterio general.
+    /// </summary>
+    public async Task<PlanAccionDto> GuardarMeses(int? anio, GuardarMesesPatDto input, CancellationToken ct)
+    {
+        var actor = await ActorComision(ct);
+        var anioPlan = ResolverAnio(anio);
+        TutoriaError.Exigir(input.Meses is { Count: > 0 }, "No hay meses para guardar.");
+        var plantilla = PlantillaPlanAccion.ActividadesInstitucionales(anioPlan);
+        var prefijo = anioPlan.ToString(CultureInfo.InvariantCulture) + "-";
+        var propias = await db.ActividadesPlan.AsNoTracking()
+            .Where(a => a.EscuelaId == actor.EscuelaId && a.FechaInicio.StartsWith(prefijo))
+            .ToDictionaryAsync(a => ClaveActividad(a.Id), a => a, StringComparer.Ordinal, ct);
+        var cambios = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        foreach (var (clave, meses) in input.Meses)
+        {
+            int[] ordenados = meses is null ? [] : [.. meses.Distinct().Order()];
+            TutoriaError.Exigir(ordenados.Length > 0, "Cada actividad necesita al menos un mes marcado.");
+            if (ClaveInstitucional(clave, plantilla.Length) is { } i)
+            {
+                var semestre = plantilla[i].Semestre;
+                TutoriaError.Exigir(MesesDelSemestre(ordenados, semestre), MensajeDelSemestre(semestre));
+                cambios[clave] = ordenados;
+                continue;
+            }
+            TutoriaError.Exigir(propias.TryGetValue(clave, out var actividad), "Una de las actividades no se puede editar.");
+            var semestrePropio = PlantillaPlanAccion.SemestreDeMes(Mes(actividad!.FechaInicio) ?? 3);
+            TutoriaError.Exigir(MesesDelSemestre(ordenados, semestrePropio),
+                $"«{actividad.Actividad}» es del semestre {(semestrePropio == 1 ? "I" : "II")}: " +
+                (semestrePropio == 1 ? "sus meses van de marzo a julio." : "sus meses van de agosto a diciembre.") +
+                " Para cambiarla de semestre, ajusta sus fechas en «Plan e informe de tutoría».");
+            cambios[clave] = ordenados;
+        }
+        await using var tx = await context.Transaccion(actor, ct);
+        var plan = await db.PlanesAccionTutorial.SingleOrDefaultAsync(p => p.EscuelaId == actor.EscuelaId && p.Anio == anioPlan, ct);
+        TutoriaContext.Version(input.Version, plan?.Version ?? 0);
+        if (plan is null)
+        {
+            plan = new PlanAccionTutorialEntity { EscuelaId = actor.EscuelaId, Anio = anioPlan, Version = 0 };
+            db.PlanesAccionTutorial.Add(plan);
+        }
+        var textos = JsonDatos.Leer<Dictionary<string, string>>(plan.TextosJson);
+        foreach (var (clave, ordenados) in cambios)
+        {
+            var originales = propias.TryGetValue(clave, out var propia)
+                ? MesesDeFechas(propia.FechaInicio, propia.FechaFin, prefijo)
+                : plantilla[ClaveInstitucional(clave, plantilla.Length)!.Value].Meses;
+            if (ordenados.SequenceEqual(originales)) textos.Remove(PrefijoMeses + clave);
+            else textos[PrefijoMeses + clave] = string.Join(',', ordenados);
+        }
+        plan.TextosJson = JsonDatos.Serializar(textos);
+        plan.Actualizado = context.Ahora;
+        plan.ActualizadoPor = actor.Usuario.Id;
+        plan.Version++;
+        context.Auditar(actor, "pat.meses", RecursoPlan(actor.EscuelaId, anioPlan), plan.Version);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return await Armar(actor.EscuelaId, anioPlan, ct);
+    }
+
+    private const string PrefijoMeses = "meses.";
+
+    private static int? ClaveInstitucional(string clave, int total) =>
+        clave.Length > 1 && clave[0] == 'i' && int.TryParse(clave.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var i) && i < total ? i : null;
+
+    private static string ClaveActividad(string id) => "act-" + id;
+
+    private static bool MesesDelSemestre(int[] meses, int semestre) =>
+        meses.Length > 0 && meses.All(m => m is >= 3 and <= 12 && PlantillaPlanAccion.SemestreDeMes(m) == semestre);
+
+    private static string MensajeDelSemestre(int semestre) =>
+        semestre == 1
+            ? "Las actividades del semestre I solo pueden ir de marzo a julio."
+            : "Las actividades del semestre II solo pueden ir de agosto a diciembre.";
+
+    /// <summary>Meses que marca una actividad propia según sus fechas, recortados a su semestre.</summary>
+    private static int[] MesesDeFechas(string inicioFecha, string finFecha, string prefijo)
+    {
+        var inicio = Mes(inicioFecha) ?? 3;
+        var semestre = PlantillaPlanAccion.SemestreDeMes(inicio);
+        var fin = Math.Max(inicio, Mes(finFecha) is { } f && finFecha.StartsWith(prefijo, StringComparison.Ordinal) ? f : inicio);
+        return [.. Enumerable.Range(inicio, fin - inicio + 1).Where(m => PlantillaPlanAccion.SemestreDeMes(m) == semestre)];
+    }
+
+    /// <summary>Lee los meses guardados; descarta valores fuera de rango o repetidos.</summary>
+    private static int[] MesesGuardados(string texto) =>
+        [.. texto.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(t => int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var m) ? m : 0)
+            .Where(m => m is >= 3 and <= 12).Distinct().Order()];
+
+    private static int[] MesesElegidos(Dictionary<string, string> textos, string clave, int[] porDefecto, int semestre)
+    {
+        if (!textos.TryGetValue(PrefijoMeses + clave, out var guardados)) return porDefecto;
+        var meses = MesesGuardados(guardados).Where(m => PlantillaPlanAccion.SemestreDeMes(m) == semestre).ToArray();
+        return meses.Length > 0 ? meses : porDefecto;
+    }
+
     public async Task<AportePatDto> MiAporte(int? anio, CancellationToken ct)
     {
         var actor = await ActorTutor(ct);
@@ -252,7 +351,7 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         var textoIngresantes = $"Los alumnos ingresantes {anio} de la {unidad} estarán a cargo de: " +
             (docentesIngresantes.Length > 0 ? string.Join("; ", docentesIngresantes) + "." : "docente por designar por la Comisión de Tutoría.");
 
-        var actividades = await Actividades(escuela, anio, ct);
+        var actividades = await Actividades(escuela, anio, textos, ct);
         var completos = filasTutores.Count(t => t.Completo);
         var asignados = estudiantes.Count(e => tutorDe.ContainsKey(e.Id));
         PendientePatDto[] pendientes =
@@ -272,22 +371,21 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
             secciones, actividades, filasTutores, grupos, textoIngresantes, pendientes, true);
     }
 
-    private async Task<ActividadPatDto[]> Actividades(string escuela, int anio, CancellationToken ct)
+    private async Task<ActividadPatDto[]> Actividades(string escuela, int anio, Dictionary<string, string> textos, CancellationToken ct)
     {
         var institucionales = PlantillaPlanAccion.ActividadesInstitucionales(anio)
-            .Select(a => new ActividadPatDto(a.Semestre == 1 ? "I" : "II", a.Actividad, a.Responsable, "", a.Meses, "institucional"));
+            .Select((a, i) => new ActividadPatDto(a.Semestre == 1 ? "I" : "II", a.Actividad, a.Responsable, "",
+                MesesElegidos(textos, $"i{i}", a.Meses, a.Semestre), "institucional", $"i{i}"));
         var prefijo = anio.ToString(CultureInfo.InvariantCulture) + "-";
         var propias = await db.ActividadesPlan.AsNoTracking()
             .Where(a => a.EscuelaId == escuela && a.FechaInicio.StartsWith(prefijo)).OrderBy(a => a.FechaInicio).ToArrayAsync(ct);
         var responsables = await db.Personas.AsNoTracking().Where(p => propias.Select(a => a.ResponsableId).Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         var deEscuela = propias.Select(a =>
         {
-            var inicio = Mes(a.FechaInicio) ?? 3;
-            var semestre = PlantillaPlanAccion.SemestreDeMes(inicio);
-            var fin = Math.Max(inicio, Mes(a.FechaFin) is { } f && a.FechaFin.StartsWith(prefijo, StringComparison.Ordinal) ? f : inicio);
-            var meses = Enumerable.Range(inicio, fin - inicio + 1).Where(m => PlantillaPlanAccion.SemestreDeMes(m) == semestre).ToArray();
+            var semestre = PlantillaPlanAccion.SemestreDeMes(Mes(a.FechaInicio) ?? 3);
+            var meses = MesesElegidos(textos, ClaveActividad(a.Id), MesesDeFechas(a.FechaInicio, a.FechaFin, prefijo), semestre);
             var responsable = responsables.TryGetValue(a.ResponsableId, out var p) ? NombreDocente(p) : "Comisión Permanente de Tutoría";
-            return new ActividadPatDto(semestre == 1 ? "I" : "II", a.Actividad, responsable, a.Meta, meses, "escuela");
+            return new ActividadPatDto(semestre == 1 ? "I" : "II", a.Actividad, responsable, a.Meta, meses, "escuela", ClaveActividad(a.Id));
         });
         return [.. institucionales, .. deEscuela];
     }

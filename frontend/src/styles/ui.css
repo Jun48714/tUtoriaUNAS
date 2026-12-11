@@ -1090,7 +1090,7 @@
   color: var(--ink-900);
 }
 
-.alert p {
+.alert :is(p, .alert__texto) {
   color: var(--ink-600);
 }
 
@@ -1108,7 +1108,7 @@
   cursor: pointer;
   font-weight: 600;
 }
-.alert__details > p {
+.alert__details > .alert__texto {
   margin-top: 8px;
 }
 
@@ -1118,7 +1118,7 @@
   color: var(--info);
 }
 
-.alert--info p,
+.alert--info :is(p, .alert__texto),
 .alert--info strong {
   color: #1e3a8a;
 }
@@ -1129,7 +1129,7 @@
   color: var(--ok);
 }
 
-.alert--ok p,
+.alert--ok :is(p, .alert__texto),
 .alert--ok strong {
   color: #14532d;
 }
@@ -1140,7 +1140,7 @@
   color: var(--warn);
 }
 
-.alert--warn p,
+.alert--warn :is(p, .alert__texto),
 .alert--warn strong {
   color: #78350f;
 }
@@ -1151,7 +1151,7 @@
   color: var(--danger);
 }
 
-.alert--danger p,
+.alert--danger :is(p, .alert__texto),
 .alert--danger strong {
   color: #7f1d1d;
 }

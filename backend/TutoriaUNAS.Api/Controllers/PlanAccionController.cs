@@ -17,6 +17,9 @@ public sealed class PlanAccionController(IPlanAccionService plan) : ControllerBa
     [HttpPut("textos")]
     public Task<PlanAccionDto> GuardarTextos([FromQuery] int? anio, GuardarTextosPatDto input, CancellationToken ct) => plan.GuardarTextos(anio, input, ct);
 
+    [HttpPut("meses")]
+    public Task<PlanAccionDto> GuardarMeses([FromQuery] int? anio, GuardarMesesPatDto input, CancellationToken ct) => plan.GuardarMeses(anio, input, ct);
+
     [HttpGet("mi-aporte")]
     public Task<AportePatDto> MiAporte([FromQuery] int? anio, CancellationToken ct) => plan.MiAporte(anio, ct);
 

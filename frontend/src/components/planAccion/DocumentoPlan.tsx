@@ -1,22 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ActividadPat, PlanAccion } from '../../types/planAccion';
 
-const MESES: Record<'I' | 'II', [number, string][]> = {
-  I: [
-    [3, 'Mar'],
-    [4, 'Abr'],
-    [5, 'May'],
-    [6, 'Jun'],
-    [7, 'Jul'],
-  ],
-  II: [
-    [8, 'Ago'],
-    [9, 'Set'],
-    [10, 'Oct'],
-    [11, 'Nov'],
-    [12, 'Dic'],
-  ],
-};
+import { MESES } from './meses';
 
 /** Mismo formato que la exportación Word: "## " título de nivel 2, "- " viñeta y "  - " viñeta anidada. */
 export function TextoPlan({ texto }: { texto: string }) {
