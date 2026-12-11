@@ -1,5 +1,6 @@
 import type { Sesion } from '../types/domain';
 import { apiJson } from './apiClient';
+import { descargarArchivo } from './archivos';
 
 const maximo = 5 * 1024 * 1024;
 
@@ -57,14 +58,7 @@ export async function prepararEvidencia(archivo: File, sesion: Sesion['tipo']) {
 }
 
 export async function descargarEvidencia(sesionId: string) {
-  const evidencia = await apiJson<EvidenciaAsistencia>(
-    `/api/sesiones/${encodeURIComponent(sesionId)}/evidencia`,
+  descargarArchivo(
+    await apiJson<EvidenciaAsistencia>(`/api/sesiones/${encodeURIComponent(sesionId)}/evidencia`),
   );
-  const bytes = Uint8Array.from(atob(evidencia.contenido), (caracter) => caracter.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: evidencia.tipo }));
-  const enlace = document.createElement('a');
-  enlace.href = url;
-  enlace.download = evidencia.nombre;
-  enlace.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -12,6 +12,7 @@ import {
   AppLayout,
   ProfilePage,
   PreferencesPage,
+  PlanAccionPage,
   StudentDashboard,
   StudentSessions,
   StudentTutor,
@@ -133,6 +134,7 @@ export function AppRoutes() {
             <Route path="/tutor/horario" element={<Navigate to="/tutor/sesiones" replace />} />
             <Route path="/tutor/reportes" element={<TutorReports />} />
             <Route path="/tutor/avisos" element={<TutorNotices />} />
+            <Route path="/tutor/plan-accion" element={<PlanAccionPage />} />
             <Route
               path="/tutor/monitoreo"
               element={
@@ -187,6 +189,7 @@ export function AppRoutes() {
             <Route path="/coordinacion/tutorados" element={<CoordTutees />} />
             <Route path="/coordinacion/padron" element={<CoordPadron />} />
             <Route path="/coordinacion/plan" element={<CoordPlan />} />
+            <Route path="/coordinacion/plan-accion" element={<PlanAccionPage />} />
             <Route path="/coordinacion/revisiones" element={<CoordReviews />} />
             <Route path="/coordinacion/reportes" element={<CoordReports />} />
             <Route path="/coordinacion/exportar" element={<CoordExports />} />

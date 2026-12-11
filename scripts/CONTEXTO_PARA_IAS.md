@@ -801,3 +801,58 @@ estaba descuadrada, y el texto de todo el sistema debía crecer un poco.
   login con datos falsos 401 sin excepciones; el Facturador sigue respondiendo 200.
 - Para el dump usar las variables del contenedor: `docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"'`.
 
+## 31. Plan de Acción Tutorial automático (11 de diciembre de 2026, sin commit)
+
+Pedido (acuerdo CUARTO): generar el Plan de Acción Tutorial (PAT) anual desde lo que registran los tutores;
+que cada usuario vea y llene solo lo suyo, con un aviso al ingresar y exportación a Word/PDF. Diseño y
+mapeo de secciones en `docs/PLAN_ACCION_TUTORIAL.md`.
+
+- Fuente: los 9 PAT 2026 entregados por el usuario (`Downloads/PLAN DE ACCIÓN TUTORIAL - <ESCUELA>.docx`)
+  comparten plantilla (13 secciones, cuadros 01–03 y tutorados por año). Contienen datos reales: no se copian al
+  repositorio. La plantilla `backend/TutoriaUNAS.Api/Plantillas/plan-accion-tutorial.docx` se derivó del de
+  Zootecnia **sin cuerpo ni metadatos personales**; se borró el año dibujado en la portada (franja rellenada con
+  el degradado) y el título y la unidad quedaron como marcadores `{{ANIO}}`, `{{UNIDAD}}` y `{{CONTENIDO}}`.
+- Backend: migración `021-plan-accion-tutorial.sql` (`PlanesAccionTutorial`: textos ajustados por la Comisión;
+  `AportesPlanTutor`: DNI y horario de atención). `PlanAccionService` arma el plan en vivo (tutores con
+  asignación, tutorados por año de ingreso con TCA y tutor, hitos institucionales y `ActividadesPlan` de la
+  escuela). `PlanAccionWord` genera el .docx sin dependencias nuevas. Endpoints `api/plan-accion`
+  (`GET`, `PUT textos`, `GET/PUT mi-aporte`, `GET avisos`, `GET word`). La exportación queda en auditoría.
+- Año vigente: desde octubre rige el del año siguiente (`AnioVigente`). Solo el vigente y el anterior.
+- Roles: tutor con coordinación de escuela o admin institucional con escuela elegida = Comisión (ve, edita y
+  exporta); todo tutor registra su parte. Aviso al ingresar (`AvisoPlanAccion` en `AppLayout`) para tutores con
+  tutorados sin aporte y para la Comisión con pendientes; «Recordármelo más tarde» lo oculta en la sesión.
+- Frontend: `/tutor/plan-accion` y `/coordinacion/plan-accion` (`pages/comun/PlanAccionPage.tsx`), componentes en
+  `components/planAccion/`, estilos `styles/plan-accion.css` (vista previa imprimible: «Imprimir o guardar PDF»).
+- Verificado: backend 190/190 (13 nuevas del PAT), frontend 337/337, build, lint y formato; prueba manual en el
+  navegador (aviso de DOC-0425, validación por campo, guardado; página de DOC-0421); Word → PDF con Word nativo.
+  Ejemplo local fuera del repositorio: `C:\Users\UNAS\Downloads\Tutoria\artifacts\plan-accion-tutorial\`
+  (contiene datos del padrón: no publicar).
+- Pendiente: lista de riesgo del art. 33 b (falta fuente de semestres de suspensión y PPS); facultad faltante en
+  8 escuelas del catálogo; el PDF del servidor requeriría LibreOffice. Para el build hubo que fijar
+  `Microsoft.Bcl.Cryptography` 10.0.16 (aviso NU1903 en 10.0.2/10.0.13).
+- Datos locales de esta sesión (base de trabajo, no semilla): DOC-0421 quedó como coordinador de escuela;
+  8 alumnos ficticios `EST-2024010401…408` y 17 sesiones para DOC-0423 (E-ADM); aportes de DOC-0421, DOC-0423 y
+  DOC-0425; 4 cuentas duplicadas creadas por error (`mparedes@`, `lvela@`, `crios@`, `2023010457@unas.edu.pe`).
+
+- Ajuste pedido el mismo día («el Word está feo, sin APA 7»): `PlanAccionWord` reemplaza en tiempo de exportación
+  los estilos de la plantilla por estilos **APA 7** y limpia los párrafos vacíos de la portada, porque con
+  interlineado doble desbordaban. Usa Times New Roman 12, interlineado doble, sangría de 1,27 cm, márgenes de
+  2,54 cm, títulos centrados o a la izquierda en negrita, tablas APA con nota y número de página sin portada.
+  Los títulos de la plantilla pasaron a mayúscula inicial. La página `/tutor/plan-accion` se rediseñó:
+  - cabecera con anillo de avance y cifras, pasos del proceso y lista de tutores con estado;
+  - editor de secciones numerado;
+  - vista previa APA sobre «mesa» gris;
+  - para el tutor, una vista de cómo aparecerá en el plan.
+
+  Verificado: PAT 13/13, frontend 337/337, build, lint y formato; Word → PDF (20 páginas) revisado por imagen.
+
+- Segunda ronda del mismo día: el usuario rechazó el rediseño («mucho texto, se ve hecho por IA»). La página
+  volvió a los componentes del portal: `PageHeading` con botones Word/PDF, `MetricGroup`/`Stat`, `Alert`
+  «Falta completar», `DataTable` con `PersonCell` y editor simple. Se quitaron la cabecera con degradado, el
+  anillo, los pasos y los textos largos, también del aviso y de los mensajes del backend. No se agregaron
+  librerías (regla 5 de `AGENTS.md`).
+- PDF desde el navegador: la portada salía en dos hojas y había hojas en blanco al inicio, porque `visibility`
+  dejaba el espacio del portal. Ahora se monta una copia en `body` solo mientras se imprime (`.pat-impresion`,
+  mismo patrón que `formato-oficial.css`), sin `scrollbar-gutter`, con márgenes APA de 2,54 cm y portada de
+  245 mm. Verificado con Playwright (`page.pdf`): 18 hojas, portada en una sola y sin cortes.
+

@@ -1,0 +1,26 @@
+using System.Text.Json.Serialization;
+
+namespace TutoriaUNAS.Api.DTOs;
+
+/// <summary>Sección narrativa del plan. Las líneas con "- " son viñetas y las que inician con "## " son subtítulos.</summary>
+public sealed record SeccionPatDto(string Clave, string Titulo, string Texto, bool Editada);
+/// <summary>Fila de los cuadros 01 (semestre I, marzo–julio) y 02 (semestre II, agosto–diciembre). Meses 1–12.</summary>
+public sealed record ActividadPatDto(string Semestre, string Actividad, string Responsable, string Detalle, int[] Meses, string Origen);
+public sealed record TutorPatDto(string Id, string Nombre, string Correo, string? Dni, int? HorasSemanales, string? Dia, string? Horario,
+    string? Lugar, int Tutorados, bool Completo);
+public sealed record TutoradoPatDto(string Codigo, string Nombre, int? Tca, string? Tutor);
+public sealed record GrupoTutoradosPatDto(string Titulo, TutoradoPatDto[] Estudiantes);
+/// <summary>Responsable: quien puede resolverlo (comision, tutores o coordinacion).</summary>
+public sealed record PendientePatDto(string Id, string Titulo, string Detalle, string Responsable, bool Completo, int Avance, int Total);
+public sealed record PlanAccionDto(string EscuelaId, string Unidad, string Facultad, int Anio, int Version, string? Actualizado,
+    SeccionPatDto[] Secciones, ActividadPatDto[] Actividades, TutorPatDto[] Tutores, GrupoTutoradosPatDto[] Tutorados,
+    string Ingresantes, PendientePatDto[] Pendientes, bool PuedeEditar);
+public sealed record GuardarTextosPatDto([property: JsonRequired] int Version, Dictionary<string, string> Textos);
+public sealed record AportePatDto(int Anio, string Unidad, string? Dni, int? HorasSemanales, string? Dia, string? HoraInicio,
+    string? HoraFin, string? Lugar, int Version, TutoradoPatDto[] Tutorados);
+public sealed record GuardarAportePatDto([property: JsonRequired] int Version, string Dni, [property: JsonRequired] int HorasSemanales,
+    string Dia, string HoraInicio, string HoraFin, string Lugar);
+/// <summary>Aviso que se muestra al ingresar mientras al usuario le falte completar su parte del plan.</summary>
+public sealed record AvisoPatDto(string Id, int Anio, string Titulo, string Descripcion, string Ruta, PendientePatDto[] Pendientes,
+    AportePatDto? Aporte);
+public sealed record ArchivoDto(string Nombre, string Tipo, byte[] Contenido);

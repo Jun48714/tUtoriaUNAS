@@ -1,0 +1,382 @@
+/* Plan de Acción Tutorial: piezas propias sobre los componentes del portal
+   y la hoja del documento en formato APA 7 (vista previa e impresión). */
+.pat-mono {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
+.pat-plan-acciones .btn,
+.pat-aporte .btn,
+.pat-boton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pat-columnas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .pat-columnas {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pat-faltantes {
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* Lista de lo que falta (aviso al ingresar) ------------------------------- */
+.pat-pendientes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pat-pendientes li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-800);
+}
+
+.pat-pendientes svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--warn);
+}
+
+.pat-pendiente--ok {
+  color: var(--ink-500) !important;
+}
+
+.pat-pendiente--ok svg {
+  color: var(--ok);
+}
+
+.pat-pendiente__cifra {
+  margin-left: auto;
+  color: var(--ink-500);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.pat-aviso__bloque + .pat-aviso__bloque {
+  padding-top: 14px;
+  border-top: 1px solid var(--ink-200);
+}
+
+.pat-aviso__subtitulo {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pat-aviso__acciones {
+  width: 100%;
+}
+
+/* Datos del tutor ----------------------------------------------------------- */
+.pat-aporte__campos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pat-aporte__lugar {
+  grid-column: 1 / -1;
+}
+
+.pat-aporte__pie {
+  justify-content: flex-end;
+}
+
+@media (max-width: 560px) {
+  .pat-aporte__campos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Editor de textos ------------------------------------------------------- */
+.pat-textos {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pat-textos__lista {
+  border: 1px solid var(--ink-200);
+  border-radius: var(--r-md);
+}
+
+.pat-textos__seccion + .pat-textos__seccion {
+  border-top: 1px solid var(--ink-200);
+}
+
+.pat-textos__seccion summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  color: var(--ink-800);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pat-textos__seccion summary > span:first-child {
+  flex: 1;
+}
+
+.pat-textos__seccion[open] summary {
+  color: var(--green-800);
+}
+
+.pat-textos__seccion .field {
+  padding: 0 12px 12px;
+}
+
+.pat-textos__restaurar {
+  justify-self: start;
+}
+
+/* Hoja del documento: APA 7 --------------------------------------------------- */
+.pat-doc {
+  max-width: 816px;
+  margin: 0 auto;
+  padding: 64px 72px;
+  border: 1px solid var(--ink-200);
+  background: #fff;
+  color: #000;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 12pt;
+  line-height: 2;
+}
+
+.pat-doc__portada {
+  margin: -64px -72px 48px;
+  padding: 56px 32px;
+  background: #035c0d;
+  color: #fff;
+  font-family: Arial, sans-serif;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.pat-doc__institucion {
+  margin: 0;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.pat-doc__portada h2 {
+  margin: 18px 0 12px;
+  color: #ffc000;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.pat-doc__portada h2 span {
+  display: block;
+}
+
+.pat-doc__unidad {
+  margin: 0;
+  color: #ffc000;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.pat-doc__facultad {
+  margin: 6px 0 0;
+}
+
+.pat-doc__seccion h2,
+.pat-doc__seccion h3,
+.pat-doc__tabla-apa figcaption {
+  color: #000;
+  font-family: inherit;
+  letter-spacing: normal;
+}
+
+.pat-doc__seccion h2 {
+  margin: 0;
+  font-size: 12pt;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pat-doc__seccion h3 {
+  margin: 0;
+  font-size: 12pt;
+  font-weight: 700;
+}
+
+.pat-doc__seccion p {
+  margin: 0;
+  text-indent: 0.5in;
+}
+
+.pat-doc__seccion ul {
+  margin: 0;
+  padding-left: 0.75in;
+}
+
+.pat-doc__seccion ul ul {
+  padding-left: 0.35in;
+  list-style: circle;
+}
+
+.pat-doc__tabla-apa {
+  margin: 12pt 0 0;
+}
+
+.pat-doc__tabla-apa figcaption {
+  display: grid;
+}
+
+.pat-doc__tabla {
+  overflow-x: auto;
+}
+
+.pat-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  border-top: 1px solid #000;
+  border-bottom: 1px solid #000;
+  font-size: 10pt;
+  line-height: 1.25;
+}
+
+.pat-doc thead th {
+  padding: 4px 6px;
+  border-bottom: 1px solid #000;
+  font-weight: 700;
+  text-align: left;
+  vertical-align: bottom;
+}
+
+.pat-doc td {
+  padding: 3px 6px;
+  vertical-align: top;
+}
+
+.pat-doc .pat-doc__centro {
+  text-align: center;
+}
+
+.pat-doc__detalle {
+  display: block;
+  font-size: 9pt;
+}
+
+.pat-doc__nota {
+  margin: 4pt 0 12pt !important;
+  font-size: 10pt;
+  text-indent: 0 !important;
+}
+
+.pat-doc__falta td {
+  background: #fff6db;
+}
+
+.pat-doc__sin-tutor {
+  color: #6b6b6b;
+}
+
+@media (max-width: 760px) {
+  .pat-doc {
+    padding: 28px 18px;
+  }
+
+  .pat-doc__portada {
+    margin: -28px -18px 28px;
+  }
+}
+
+/* Impresión (PDF): solo la copia montada en body; el portal no ocupa espacio ni deja hojas en blanco. */
+.pat-impresion {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 2.54cm;
+  }
+
+  /* global.css reserva «scrollbar-gutter» a cada lado: en papel desplaza y recorta la hoja (igual que en
+     formato-oficial.css). */
+  html:root:has(body > .pat-impresion) {
+    scrollbar-gutter: auto !important;
+  }
+
+  html:has(body > .pat-impresion),
+  body:has(> .pat-impresion) {
+    background: #fff !important;
+  }
+
+  body:has(> .pat-impresion) > :not(.pat-impresion) {
+    display: none !important;
+  }
+
+  .pat-impresion {
+    display: block;
+  }
+
+  .pat-impresion .pat-doc {
+    max-width: none;
+    padding: 0;
+    border: 0;
+  }
+
+  /* La portada ocupa justo el área imprimible de una hoja A4 (297 mm − 2 × 25,4 mm de margen APA). */
+  .pat-impresion .pat-doc__portada {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    height: 245mm;
+    margin: 0;
+    overflow: hidden;
+    break-after: page;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .pat-impresion .pat-doc__falta td {
+    background: none;
+  }
+
+  .pat-impresion .pat-doc__seccion h2,
+  .pat-impresion .pat-doc__seccion h3,
+  .pat-impresion .pat-doc__tabla-apa figcaption {
+    break-after: avoid;
+  }
+
+  .pat-impresion .pat-doc tr {
+    break-inside: avoid;
+  }
+
+  .pat-impresion .pat-doc thead {
+    display: table-header-group;
+  }
+
+  .pat-impresion .pat-doc__tabla {
+    overflow: visible;
+  }
+}

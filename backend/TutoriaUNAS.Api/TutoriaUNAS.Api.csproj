@@ -5,6 +5,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.13" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.13" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.13" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.13">
@@ -19,6 +20,7 @@
     <EmbeddedResource Include="Data/formatos.json" />
     <EmbeddedResource Include="Data/*.sql" />
     <EmbeddedResource Include="Correo/Recursos/*" />
+    <EmbeddedResource Include="Plantillas/plan-accion-tutorial.docx" />
     <!-- El SDK Web ya incluye los .json como Content; Remove evita el error NETSDK1022 por duplicados. -->
     <Content Remove="Data/semilla-desarrollo.json;Data/semilla-sistema.json" />
     <Content Include="Data/semilla-desarrollo.json" CopyToOutputDirectory="PreserveNewest" />

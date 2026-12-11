@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CalendarRange,
   ChartNoAxesCombined,
+  ClipboardCheck,
   ClipboardList,
   Database,
   FileText,
@@ -156,7 +157,10 @@ export const navigation: Record<Role, NavigationGroup[]> = {
     },
     {
       title: 'Mi trabajo',
-      items: [{ path: 'reportes', label: 'Reportes', icon: ChartNoAxesCombined }],
+      items: [
+        { path: 'reportes', label: 'Reportes', icon: ChartNoAxesCombined },
+        { path: 'plan-accion', label: 'Plan de acción tutorial', icon: ClipboardCheck },
+      ],
     },
     {
       title: 'Cuenta',
@@ -179,6 +183,7 @@ export const navigation: Record<Role, NavigationGroup[]> = {
         { path: 'tutores', label: 'Tutores', icon: Presentation },
         { path: 'tutorados', label: 'Estudiantes', icon: Users },
         { path: 'plan', label: 'Plan de tutoría', icon: BookOpen },
+        { path: 'plan-accion', label: 'Plan de acción tutorial', icon: ClipboardCheck },
         {
           path: 'revisiones',
           label: 'Informes',

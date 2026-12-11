@@ -8,6 +8,7 @@ import { RouteContent } from './RouteContent';
 import { PageLoading } from '../ui/PageLoading';
 import { Alert } from '../ui/Alert';
 import { ApiBoundary } from './ApiBoundary';
+import { AvisoPlanAccion } from '../planAccion/AvisoPlanAccion';
 import { navigation } from '../../data/navegacion';
 import { useAuth } from '../../hooks/useAuth';
 import { useSistema } from '../../hooks/useSistema';
@@ -175,6 +176,7 @@ export function AppLayout() {
       className={`container app-shell${reducida ? ' app-shell--mini' : ''}${preferences.fullWidth ? ' app-shell--wide' : ''}${preferences.compactTables ? ' app-shell--compact' : ''}`}
     >
       <OperationFeedback />
+      <AvisoPlanAccion activo={API_MODE && user?.role === 'tutor'} />
       <aside
         ref={sidebarRef}
         id="app-sidebar"
