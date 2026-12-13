@@ -945,3 +945,15 @@ en el repositorio ni en producción, así que **no se inventó ningún dato**; s
 - Verificado: backend 190/190 (PostgreSQL 17 desechable; la prueba de la Comisión cubre facultad, riesgo, límite de 200
   caracteres y el texto en el Word), frontend 347/347, tsc, ESLint y Prettier; en Chromium con la pila desechable:
   guardar facultad y relación, vista previa, restaurar al valor base. Pila eliminada.
+
+## 35. Contraseña de demostración en las 7 cuentas de producción (13 de diciembre de 2026, a pedido del usuario)
+
+- El usuario no podía entrar con `sgt@unas.edu.pe` y pidió fijar la contraseña de demostración documentada en el README
+  a todas las cuentas. Se actualizó `CredencialesCuenta.PasswordHash` de las **7** cuentas (admin institucional `sgt@`,
+  tutores `mparedes@` y `lvela@`, y 4 estudiantes) con un hash PBKDF2 de 210 000 iteraciones generado con el mismo
+  `PasswordHasher` de la API; además `Verificada=true`, sin cambio obligatorio, sin bloqueo ni intentos fallidos.
+- Respaldo previo en `/home/opc/respaldos-tutoria/2026-12-13-claves/` (`tutoria_unas.dump` y `hashes-anteriores.csv`, solo
+  lectura para el propietario). Para volver atrás basta restaurar los hashes anteriores del CSV con un `UPDATE`.
+- Verificado por HTTPS: las 7 cuentas inician sesión y ven sus datos (admin: 3722 estudiantes y 348 docentes).
+- **Es una clave pública** (está en el README del repositorio): cambiarla tras la demostración, desde «Mi perfil» o con la
+  administración de cuentas. No se creó ninguna cuenta nueva ni se tocó el código; sin commit.
