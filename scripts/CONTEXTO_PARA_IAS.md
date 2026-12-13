@@ -923,3 +923,25 @@ plantilla definía las X; la Comisión no podía moverlas.
   - Trampa de la cuenta de prueba: con `AliasPrueba` el identificador `coordinacion.tutoria` entra a la cuenta
     `mparedes@` (coordinación sin administración), y `DOC-0421` a `lvela@`; para probar la Comisión hay que marcar
     `CoordinadorEscuela` en la cuenta `lvela@` y entrar con ese correo.
+
+## 34. Facultad y relación del art. 33 b editables en el PAT (13 de diciembre de 2026, sin commit ni despliegue)
+
+Pedido: «rellena dato o completa lo que falta». De los tres pendientes de la sección 31, ninguno tiene fuente de datos
+en el repositorio ni en producción, así que **no se inventó ningún dato**; se dejaron capturables por la Comisión:
+
+- **Facultad:** 8 escuelas del catálogo de producción tienen `facultadId` vacío (AMB, CIB, CIV, CSA, IIA, IME, RNR,
+  TUH); ni el padrón ni la base traen ese dato y los 9 PAT originales no están en este servidor. La facultad solo sale en
+  la portada de la vista previa (el Word de la plantilla no la lleva). Nueva clave de texto `facultad`: si la Comisión
+  la escribe manda sobre el catálogo; vacía vuelve al catálogo. Falta, si se quiere, cargar `facultadId` en el catálogo.
+- **Relación del art. 33 b** (riesgo de retiro definitivo): sigue sin fuente (semestres de suspensión y PPS no existen en
+  los datos; el padrón solo trae PPA y TCA). Nueva clave `riesgo`: la Comisión escribe la relación (líneas «- » = viñetas)
+  y aparece en la vista previa y en el Word; sin texto se mantiene el aviso base `PlantillaPlanAccion.RiesgoBase`.
+  `PlanAccionDto` suma `Riesgo` y `RiesgoEditado`. En el editor es una sección más con «Restaurar plantilla».
+- **PDF desde el servidor:** no se hizo (exigiría LibreOffice en la imagen de la API: cientos de MB y más superficie).
+  El PDF del navegador se verificó con Playwright (`page.pdf`, vista de impresión): 8 hojas con contenido para un plan
+  de 1 tutor y 9 tutorados, sin hojas en blanco.
+- Arreglo de paso: el editor de textos usaba `fieldset.stack` (grid no aplica en `fieldset`) y los campos quedaban pegados;
+  ahora hay un `div.stack` dentro del `fieldset`.
+- Verificado: backend 190/190 (PostgreSQL 17 desechable; la prueba de la Comisión cubre facultad, riesgo, límite de 200
+  caracteres y el texto en el Word), frontend 347/347, tsc, ESLint y Prettier; en Chromium con la pila desechable:
+  guardar facultad y relación, vista previa, restaurar al valor base. Pila eliminada.

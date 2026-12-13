@@ -11,6 +11,10 @@ public static class PlantillaPlanAccion
     public sealed record ActividadBase(int Semestre, string Actividad, string Responsable, int[] Meses);
 
     public const string Unidad = "unidad";
+    public const string Facultad = "facultad";
+    /// <summary>Relación de estudiantes con riesgo de retiro definitivo (art. 33 b): la Comisión la escribe cuando el área académica la remite.</summary>
+    public const string Riesgo = "riesgo";
+    public const string RiesgoBase = "Esta relación se incorporará cuando el área académica remita los semestres de suspensión y el promedio ponderado semestral (PPS) de los estudiantes.";
     public const string Actividades = "actividades";
     public const string ActividadesEspecificas = "actividadesEspecificas";
     public const string Horario = "horario";
@@ -92,7 +96,7 @@ public static class PlantillaPlanAccion
 
     /// <summary>Secciones cuyo texto puede ajustar la Comisión (las de horario y tutorados se generan).</summary>
     public static readonly HashSet<string> Editables =
-        [.. Secciones.Select(s => s.Clave).Where(c => c is not (Horario or Tutorados)), Unidad];
+        [.. Secciones.Select(s => s.Clave).Where(c => c is not (Horario or Tutorados)), Unidad, Facultad, Riesgo];
 
     /// <summary>Hitos institucionales comunes a todas las escuelas (cuadros 01 y 02 de los planes 2026).</summary>
     public static ActividadBase[] ActividadesInstitucionales(int anio) =>

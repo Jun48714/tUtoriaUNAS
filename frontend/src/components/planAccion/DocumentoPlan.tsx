@@ -234,10 +234,7 @@ export function DocumentoPlan({ plan }: { plan: PlanAccion }) {
                 Estudiantes con riesgo de retiro definitivo (artículo 33 b del Reglamento de
                 Estudios)
               </h3>
-              <p>
-                Esta relación se incorporará cuando el área académica remita los semestres de
-                suspensión y el promedio ponderado semestral (PPS) de los estudiantes.
-              </p>
+              <TextoPlan texto={plan.riesgo} />
             </>
           )}
         </section>

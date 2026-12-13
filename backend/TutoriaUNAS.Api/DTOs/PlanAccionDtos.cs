@@ -14,7 +14,7 @@ public sealed record GrupoTutoradosPatDto(string Titulo, TutoradoPatDto[] Estudi
 public sealed record PendientePatDto(string Id, string Titulo, string Detalle, string Responsable, bool Completo, int Avance, int Total);
 public sealed record PlanAccionDto(string EscuelaId, string Unidad, string Facultad, int Anio, int Version, string? Actualizado,
     SeccionPatDto[] Secciones, ActividadPatDto[] Actividades, TutorPatDto[] Tutores, GrupoTutoradosPatDto[] Tutorados,
-    string Ingresantes, PendientePatDto[] Pendientes, bool PuedeEditar);
+    string Ingresantes, string Riesgo, bool RiesgoEditado, PendientePatDto[] Pendientes, bool PuedeEditar);
 public sealed record GuardarTextosPatDto([property: JsonRequired] int Version, Dictionary<string, string> Textos);
 /// <summary>Meses (3–12) de cada actividad institucional, por su clave. Deben caer en el semestre de la actividad.</summary>
 public sealed record GuardarMesesPatDto([property: JsonRequired] int Version, Dictionary<string, int[]> Meses);

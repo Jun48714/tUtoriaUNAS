@@ -164,15 +164,26 @@ function MisDatos() {
 function EditorTextos({ plan }: { plan: PlanAccion }) {
   const id = useId();
   const refrescar = useRefrescarPlan();
-  const editables = plan.secciones.filter((s) => !NO_EDITABLES.has(s.clave));
+  // La relación del art. 33 b se edita como una sección más, aunque en el documento va dentro de los tutorados.
+  const editables = [
+    ...plan.secciones.filter((s) => !NO_EDITABLES.has(s.clave)),
+    {
+      clave: 'riesgo',
+      titulo: 'Estudiantes con riesgo de retiro definitivo (art. 33 b)',
+      texto: plan.riesgo,
+      editada: plan.riesgoEditado,
+    },
+  ];
   const [borrador, setBorrador] = useState<Record<string, string>>(() => ({
     unidad: plan.unidad,
+    facultad: plan.facultad,
     ...Object.fromEntries(editables.map((s) => [s.clave, s.texto])),
   }));
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
   const originales: Record<string, string> = {
     unidad: plan.unidad,
+    facultad: plan.facultad,
     ...Object.fromEntries(editables.map((s) => [s.clave, s.texto])),
   };
   const cambios = Object.fromEntries(
@@ -216,56 +227,69 @@ function EditorTextos({ plan }: { plan: PlanAccion }) {
         }
       />
       <CardBody>
-        <fieldset className="stack pat-textos" disabled={ocupado || !plan.puedeEditar}>
+        <fieldset className="pat-textos" disabled={ocupado || !plan.puedeEditar}>
           <legend className="sr-only">Textos editables del plan</legend>
-          <div className="field">
-            <label htmlFor={`${id}-unidad`}>Unidad</label>
-            <input
-              id={`${id}-unidad`}
-              className="input"
-              maxLength={200}
-              value={borrador.unidad}
-              onChange={(e) => setBorrador((b) => ({ ...b, unidad: e.target.value }))}
-            />
-          </div>
-          <div className="pat-textos__lista">
-            {editables.map((s) => (
-              <details key={s.clave} className="pat-textos__seccion">
-                <summary>
-                  <span>{s.titulo}</span>
-                  {cambios[s.clave] !== undefined ? (
-                    <Badge tone="alerta">Sin guardar</Badge>
-                  ) : (
-                    s.editada && <Badge tone="info">Editado</Badge>
-                  )}
-                </summary>
-                <div className="field">
-                  <label htmlFor={`${id}-${s.clave}`} className="sr-only">
-                    {s.titulo}
-                  </label>
-                  <textarea
-                    id={`${id}-${s.clave}`}
-                    className="textarea"
-                    rows={Math.min(
-                      14,
-                      Math.max(4, (borrador[s.clave] ?? '').split('\n').length + 1),
+          <div className="stack">
+            <div className="field">
+              <label htmlFor={`${id}-unidad`}>Unidad</label>
+              <input
+                id={`${id}-unidad`}
+                className="input"
+                maxLength={200}
+                value={borrador.unidad}
+                onChange={(e) => setBorrador((b) => ({ ...b, unidad: e.target.value }))}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${id}-facultad`}>Facultad</label>
+              <input
+                id={`${id}-facultad`}
+                className="input"
+                maxLength={200}
+                placeholder="Facultad de…"
+                value={borrador.facultad}
+                onChange={(e) => setBorrador((b) => ({ ...b, facultad: e.target.value }))}
+              />
+            </div>
+            <div className="pat-textos__lista">
+              {editables.map((s) => (
+                <details key={s.clave} className="pat-textos__seccion">
+                  <summary>
+                    <span>{s.titulo}</span>
+                    {cambios[s.clave] !== undefined ? (
+                      <Badge tone="alerta">Sin guardar</Badge>
+                    ) : (
+                      s.editada && <Badge tone="info">Editado</Badge>
                     )}
-                    maxLength={8000}
-                    value={borrador[s.clave] ?? ''}
-                    onChange={(e) => setBorrador((b) => ({ ...b, [s.clave]: e.target.value }))}
-                  />
-                  {s.editada && (
-                    <button
-                      type="button"
-                      className="btn btn-link pat-textos__restaurar"
-                      onClick={() => void guardar({ [s.clave]: '' }, 'Texto restaurado.')}
-                    >
-                      Restaurar plantilla
-                    </button>
-                  )}
-                </div>
-              </details>
-            ))}
+                  </summary>
+                  <div className="field">
+                    <label htmlFor={`${id}-${s.clave}`} className="sr-only">
+                      {s.titulo}
+                    </label>
+                    <textarea
+                      id={`${id}-${s.clave}`}
+                      className="textarea"
+                      rows={Math.min(
+                        14,
+                        Math.max(4, (borrador[s.clave] ?? '').split('\n').length + 1),
+                      )}
+                      maxLength={8000}
+                      value={borrador[s.clave] ?? ''}
+                      onChange={(e) => setBorrador((b) => ({ ...b, [s.clave]: e.target.value }))}
+                    />
+                    {s.editada && (
+                      <button
+                        type="button"
+                        className="btn btn-link pat-textos__restaurar"
+                        onClick={() => void guardar({ [s.clave]: '' }, 'Texto restaurado.')}
+                      >
+                        Restaurar plantilla
+                      </button>
+                    )}
+                  </div>
+                </details>
+              ))}
+            </div>
           </div>
         </fieldset>
         {error && (

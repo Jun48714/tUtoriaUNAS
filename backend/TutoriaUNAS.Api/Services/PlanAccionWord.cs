@@ -165,7 +165,7 @@ public static class PlanAccionWord
                     x.Append(Parrafo($"Primer año (ingresantes {plan.Anio})", "Ttulo2"));
                     x.Append(Parrafo(plan.Ingresantes, "TextoAPA"));
                     x.Append(Parrafo("Estudiantes con riesgo de retiro definitivo (artículo 33 b del Reglamento de Estudios)", "Ttulo2"));
-                    x.Append(Parrafo("Esta relación se incorporará cuando el área académica remita los semestres de suspensión y el promedio ponderado semestral (PPS) de los estudiantes.", "TextoAPA"));
+                    Bloque(x, plan.Riesgo);
                     break;
                 default:
                     x.Append(Parrafo(seccion.Titulo, "Ttulo1"));

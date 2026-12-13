@@ -247,6 +247,8 @@ describe('Documento del plan', () => {
       },
     ],
     ingresantes: 'Los alumnos ingresantes 2027 estarán a cargo de: docente por designar.',
+    riesgo: 'Esta relación se incorporará cuando el área académica remita los datos.',
+    riesgoEditado: false,
     pendientes: [],
     puedeEditar: true,
   };
@@ -264,6 +266,51 @@ describe('Documento del plan', () => {
     expect(screen.getByText('Anidada')).toBeInTheDocument();
   });
 });
+describe('Relación de riesgo y facultad en el documento', () => {
+  const base = {
+    escuelaId: 'E-IIS',
+    unidad: 'Escuela Profesional de Prueba',
+    facultad: '',
+    anio: 2027,
+    version: 1,
+    actualizado: null,
+    secciones: [],
+    actividades: [],
+    tutores: [],
+    tutorados: [],
+    ingresantes: '',
+    riesgo: 'Esta relación se incorporará cuando el área académica remita los datos.',
+    riesgoEditado: false,
+    pendientes: [],
+    puedeEditar: true,
+  } satisfies PlanAccion;
+
+  const tutorados = { clave: 'tutorados', titulo: 'Tutorados', texto: '', editada: false };
+
+  it('muestra el texto base mientras la Comisión no escribe la relación', () => {
+    render(<DocumentoPlan plan={{ ...base, secciones: [tutorados] }} />);
+    expect(screen.getByText(/Esta relación se incorporará/)).toBeInTheDocument();
+    expect(screen.getByText(/artículo 33 b/)).toBeInTheDocument();
+  });
+
+  it('pinta la facultad escrita por la Comisión y su relación con viñetas', () => {
+    render(
+      <DocumentoPlan
+        plan={{
+          ...base,
+          facultad: 'Facultad de Prueba',
+          riesgo: '- 2024010499 · Estudiante ficticio\n- 2024010498 · Otra estudiante ficticia',
+          riesgoEditado: true,
+          secciones: [{ clave: 'tutorados', titulo: 'Tutorados', texto: '', editada: false }],
+        }}
+      />,
+    );
+    expect(screen.getByText('Facultad de Prueba')).toBeInTheDocument();
+    expect(screen.getByText('2024010499 · Estudiante ficticio')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('Editor de meses del plan', () => {
   const plan: PlanAccion = {
     escuelaId: 'E-PRB',
@@ -296,6 +343,8 @@ describe('Editor de meses del plan', () => {
     tutores: [],
     tutorados: [],
     ingresantes: '',
+    riesgo: '',
+    riesgoEditado: false,
     pendientes: [],
     puedeEditar: true,
   };

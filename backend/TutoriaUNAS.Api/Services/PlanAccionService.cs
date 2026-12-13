@@ -41,6 +41,7 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         {
             TutoriaError.Exigir(PlantillaPlanAccion.Editables.Contains(clave), "Una de las secciones no se puede editar.");
             TutoriaError.Exigir(texto is not null && texto.Length <= MaxTexto, $"Cada sección admite hasta {MaxTexto} caracteres.");
+            TutoriaError.Exigir(clave is not (PlantillaPlanAccion.Unidad or PlantillaPlanAccion.Facultad) || texto!.Length <= 200, "El nombre de la unidad y de la facultad admite hasta 200 caracteres.");
         }
         await using var tx = await context.Transaccion(actor, ct);
         var plan = await db.PlanesAccionTutorial.SingleOrDefaultAsync(p => p.EscuelaId == actor.EscuelaId && p.Anio == anioPlan, ct);
@@ -68,6 +69,12 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         }
         if (textos.TryGetValue(PlantillaPlanAccion.Unidad, out var nombre) && (nombre.Length == 0 || nombre == unidadBase))
             textos.Remove(PlantillaPlanAccion.Unidad);
+        if (textos.TryGetValue(PlantillaPlanAccion.Facultad, out var nombreFacultad) &&
+            (nombreFacultad.Length == 0 || nombreFacultad == await NombreFacultad(actor.EscuelaId, ct)))
+            textos.Remove(PlantillaPlanAccion.Facultad);
+        if (textos.TryGetValue(PlantillaPlanAccion.Riesgo, out var relacion) &&
+            (relacion.Length == 0 || Normalizar(relacion) == Normalizar(PlantillaPlanAccion.RiesgoBase)))
+            textos.Remove(PlantillaPlanAccion.Riesgo);
         plan.TextosJson = JsonDatos.Serializar(textos);
         plan.Actualizado = context.Ahora;
         plan.ActualizadoPor = actor.Usuario.Id;
@@ -316,7 +323,9 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         var plan = await db.PlanesAccionTutorial.AsNoTracking().SingleOrDefaultAsync(p => p.EscuelaId == escuela && p.Anio == anio, ct);
         var textos = plan is null ? new Dictionary<string, string>() : JsonDatos.Leer<Dictionary<string, string>>(plan.TextosJson);
         var unidad = UnidadDe(plan, await UnidadBase(escuela, ct));
-        var facultad = await NombreFacultad(escuela, ct);
+        var facultad = textos.TryGetValue(PlantillaPlanAccion.Facultad, out var propiaFacultad) && propiaFacultad.Length > 0
+            ? propiaFacultad : await NombreFacultad(escuela, ct);
+        var riesgoEditado = textos.TryGetValue(PlantillaPlanAccion.Riesgo, out var propioRiesgo) && propioRiesgo.Length > 0;
         var secciones = PlantillaPlanAccion.Secciones.Select(s => new SeccionPatDto(s.Clave, s.Titulo,
             PlantillaPlanAccion.Aplicar(textos.GetValueOrDefault(s.Clave) ?? s.TextoBase, unidad, anio), textos.ContainsKey(s.Clave))).ToArray();
 
@@ -368,7 +377,8 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         ];
 
         return new PlanAccionDto(escuela, unidad, facultad, anio, plan?.Version ?? 0, plan is null ? null : plan.Actualizado.ToString("O"),
-            secciones, actividades, filasTutores, grupos, textoIngresantes, pendientes, true);
+            secciones, actividades, filasTutores, grupos, textoIngresantes,
+            riesgoEditado ? propioRiesgo! : PlantillaPlanAccion.RiesgoBase, riesgoEditado, pendientes, true);
     }
 
     private async Task<ActividadPatDto[]> Actividades(string escuela, int anio, Dictionary<string, string> textos, CancellationToken ct)

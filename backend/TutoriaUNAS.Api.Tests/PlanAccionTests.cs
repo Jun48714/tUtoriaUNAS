@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TutoriaUNAS.Api.Data;
+using TutoriaUNAS.Api.Domain;
 using TutoriaUNAS.Api.DTOs;
 using TutoriaUNAS.Api.Entities;
 using TutoriaUNAS.Api.Services;
@@ -107,6 +108,23 @@ public sealed class PlanAccionTests(PostgresFixture fixture) : IClassFixture<Pos
         var restaurado = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/textos", new { version = 1, textos = new { presentacion = "" } }));
         Assert.False(restaurado.Secciones.Single(s => s.Clave == "presentacion").Editada);
 
+        // Facultad y relación del art. 33 b: las escribe la Comisión; vacías vuelven al valor base del sistema.
+        Assert.False(restaurado.RiesgoEditado);
+        Assert.Equal(PlantillaPlanAccion.RiesgoBase, restaurado.Riesgo);
+        Assert.Equal(HttpStatusCode.BadRequest, (await comision.PutAsJsonAsync("/api/plan-accion/textos",
+            new { version = restaurado.Version, textos = new { facultad = new string('x', 201) } })).StatusCode);
+        var vaciado = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/textos",
+            new { version = restaurado.Version, textos = new { facultad = "Facultad de Informática Ficticia", riesgo = "- 2024010499 · Estudiante ficticio" } }));
+        Assert.Equal("Facultad de Informática Ficticia", vaciado.Facultad);
+        Assert.True(vaciado.RiesgoEditado);
+        var devuelto = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/textos",
+            new { version = vaciado.Version, textos = new { facultad = "", riesgo = PlantillaPlanAccion.RiesgoBase } }));
+        Assert.NotEqual("Facultad de Informática Ficticia", devuelto.Facultad);
+        Assert.False(devuelto.RiesgoEditado);
+        restaurado = await Ok<PlanAccionDto>(await comision.PutAsJsonAsync("/api/plan-accion/textos",
+            new { version = devuelto.Version, textos = new { riesgo = "- 2024010499 · Estudiante ficticio" } }));
+        Assert.Equal("- 2024010499 · Estudiante ficticio", restaurado.Riesgo);
+
         var tutorias = restaurado.Actividades.Single(a => a.Actividad == "Tutorías grupales e individuales" && a.Semestre == "I");
         Assert.Equal(HttpStatusCode.BadRequest,
             (await comision.PutAsJsonAsync("/api/plan-accion/meses", new { version = restaurado.Version, meses = new Dictionary<string, int[]> { [tutorias.Clave!] = [9] } })).StatusCode);
@@ -153,6 +171,8 @@ public sealed class PlanAccionTests(PostgresFixture fixture) : IClassFixture<Pos
         Assert.DoesNotContain("{{", documento);
         Assert.Contains("FACULTAD DE PRUEBA FICTICIA", documento);
         Assert.Contains("40000421", documento);
+        Assert.Contains("Estudiante ficticio", documento);
+        Assert.DoesNotContain("Esta relación se incorporará", documento);
         Assert.Contains("Tabla 3", documento);
         Assert.Contains("w:styleId=\"TextoAPA\"", await LeerEntrada(zip, "word/styles.xml"));
         Assert.Contains("PAGE", await LeerEntrada(zip, "word/header1.xml"));

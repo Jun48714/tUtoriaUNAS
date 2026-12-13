@@ -65,6 +65,9 @@ export interface PlanAccion {
   tutores: TutorPat[];
   tutorados: GrupoTutoradosPat[];
   ingresantes: string;
+  /** Relación de estudiantes con riesgo de retiro definitivo (art. 33 b); la escribe la Comisión. */
+  riesgo: string;
+  riesgoEditado: boolean;
   pendientes: PendientePat[];
   puedeEditar: boolean;
 }
