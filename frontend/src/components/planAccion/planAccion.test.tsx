@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -84,11 +84,11 @@ const avisoTutor: AvisoPat = {
   },
 };
 
-function montar() {
+function montar(ruta = '/tutor/dashboard') {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={cliente}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[ruta]}>
         <AvisoPlanAccion activo />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -149,6 +149,31 @@ describe('Aviso del Plan de Acción Tutorial', () => {
       expect(api.llamadas.filter((l) => l.path.endsWith('/avisos'))).toHaveLength(2),
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('Aviso en la página del plan', () => {
+  beforeEach(() => {
+    api.avisos = [avisoTutor];
+    api.llamadas = [];
+    sessionStorage.clear();
+  });
+
+  it('no se muestra encima de la propia página del plan', async () => {
+    montar('/tutor/plan-accion');
+    await waitFor(() =>
+      expect(api.llamadas.filter((l) => l.path.endsWith('/avisos')).length).toBeGreaterThan(0),
+    );
+    // Deja que la respuesta del aviso llegue y se pinte: en otra ruta ya habría abierto la ventana.
+    await act(async () => {
+      await new Promise((resolver) => setTimeout(resolver, 50));
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('sí se muestra en cualquier otra página del portal', async () => {
+    montar('/tutor/dashboard');
+    expect(await screen.findByRole('dialog', { name: avisoTutor.titulo })).toBeInTheDocument();
   });
 });
 

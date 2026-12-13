@@ -883,3 +883,43 @@ plantilla definía las X; la Comisión no podía moverlas.
   después.
 - Pendiente: commit y despliegue; el semestre de una actividad propia sigue saliendo de su fecha de inicio, así
   que para pasarla de semestre hay que cambiar sus fechas en «Plan e informe de tutoría».
+
+## 33. Pull de `main` y despliegue del PAT a producción (13 de diciembre de 2026)
+
+- `git pull origin main` (avance rápido `3e03475` → `be9dd0b`): secciones 31 y 32 (Plan de Acción Tutorial y meses
+  editables), commits `2ce41fd` y `be9dd0b`. Antes del despliegue, `tsc --noEmit` y las 7 pruebas de
+  `components/planAccion` pasaron; el host no tiene `dotnet`, así que el backend se compiló solo dentro de Docker
+  (las 190 pruebas del backend las reportan los commits, no se repitieron aquí).
+- Desplegado (autorizado por el usuario) en `/opt/tutoria-unas`: respaldos en
+  `/home/opc/respaldos-tutoria/2026-12-13-pat/` (`tutoria_unas.dump`, 35 tablas; `opt-codigo.tgz`) e imágenes
+  `tutoria-unas-api|web:rollback-2026-12-13`. `rsync -rc --delete` de `backend/` y `frontend/` (sin `bin`, `obj`,
+  `node_modules`, `.pnpm-store`, `dist`, `coverage`, `test-results`), `docker compose build api web` y
+  `up -d migrate api web`.
+- Resultado: migrate salió con 0 y creó `PlanesAccionTutorial` y `AportesPlanTutor` (migración 021); 6 vistas
+  intactas; API healthy («API precalentada en 1875 ms»), web healthy con el bundle `PlanAccionPage`. Dominio de
+  producción: `https://tutoriaunas.duckdns.org` (`/healthz` 200, `/login` 200, `/api/tutoria/estado`,
+  `/api/plan-accion` y `/api/plan-accion/avisos` sin sesión 401, login con datos falsos 401, sin excepciones en el
+  log; el Facturador sigue respondiendo). No se probó con una sesión real: pendiente una revisión manual de
+  `/tutor/plan-accion` y `/coordinacion/plan-accion`.
+- Rollback: `docker tag tutoria-unas-api:rollback-2026-12-13 tutoria-unas-api:latest` (ídem web) y
+  `docker compose up -d --no-build api web`. La 021 solo crea tablas nuevas; no hace falta revertirla.
+- El git de `/opt/tutoria-unas` sigue en `389fc6d` con el árbol modificado: su código coincide con `main`
+  (`be9dd0b`), no con su HEAD. Esta nota del contexto queda sin commit.
+
+- **Segunda pasada del mismo día (13/12/2026, desplegada, sin commit).** Se probó el PAT con sesión real en una pila
+  desechable (Compose `patui`: PostgreSQL 17 + las imágenes de producción en modo Development con la semilla
+  ficticia, Caddy en `:18443`, Chromium con Playwright; ya eliminada) y se corrigieron tres detalles:
+  - El aviso al ingresar volvía a abrirse encima de `/tutor/plan-accion` al recargar la página:
+    `AvisoPlanAccion` no se muestra en rutas que terminan en `/plan-accion`.
+  - La coordinación de escuela sin administración institucional veía el menú «Plan de acción tutorial» y una página
+    en blanco (el backend solo admite como Comisión al tutor coordinador de escuela o a la administración):
+    `gruposNavegacion` quita ese ítem para ese perfil y la página, por URL directa, muestra «Sin acceso al plan».
+  - Singular en los pendientes del backend («1 tutor sin horario…», «1 estudiante sin tutor…»).
+  - Verificado: backend 190/190 (PostgreSQL 17 desechable, contenedor SDK 10), frontend 345/345 (la prueba nueva del
+    aviso falla sin la corrección), tsc, ESLint y Prettier; en Chromium: aporte guardado desde el aviso, plan de la
+    Comisión, descarga de `PAT_2027_IIS.docx` (≈ 395 kB), sin errores de consola ni respuestas ≥ 400.
+  - Respaldos `/home/opc/respaldos-tutoria/2026-12-13-pat-ajustes/` e imágenes `…:rollback-2026-12-13-b`; mismo
+    procedimiento de la sección 33. Producción: api y web healthy, rutas del plan 401 sin sesión.
+  - Trampa de la cuenta de prueba: con `AliasPrueba` el identificador `coordinacion.tutoria` entra a la cuenta
+    `mparedes@` (coordinación sin administración), y `DOC-0421` a `lvela@`; para probar la Comisión hay que marcar
+    `CoordinadorEscuela` en la cuenta `lvela@` y entrar con ese correo.

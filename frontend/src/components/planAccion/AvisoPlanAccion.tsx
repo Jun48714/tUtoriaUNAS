@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Sheet } from '../ui/Sheet';
 import { FormAporteTutor } from './FormAporteTutor';
 import { ListaPendientes } from './ListaPendientes';
@@ -24,10 +24,13 @@ function leerOcultos(): string[] {
  */
 export function AvisoPlanAccion({ activo }: { activo: boolean }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const avisos = useAvisosPlan(activo);
   const [ocultos, setOcultos] = useState(leerOcultos);
   const visibles = (avisos.data ?? []).filter((a) => !ocultos.includes(a.id));
-  if (!activo || visibles.length === 0) return null;
+  // En la propia página del plan el aviso sobra: ahí se completa todo sin ventana encima.
+  const enElPlan = pathname.endsWith('/plan-accion');
+  if (!activo || enElPlan || visibles.length === 0) return null;
 
   function ocultar(lista: AvisoPat[]) {
     const siguientes = [...new Set([...ocultos, ...lista.map((a) => a.id)])];

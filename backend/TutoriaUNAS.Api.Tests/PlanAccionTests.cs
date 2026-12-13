@@ -84,6 +84,9 @@ public sealed class PlanAccionTests(PostgresFixture fixture) : IClassFixture<Pos
         Assert.True(tutor.Tutorados > 0);
         Assert.Contains(plan.Tutorados.SelectMany(g => g.Estudiantes), e => e.Tutor is not null);
         Assert.Contains(plan.Pendientes, p => p.Id == "textos" && !p.Completo);
+        var faltanHorario = plan.Tutores.Count(t => !t.Completo);
+        Assert.Equal(faltanHorario == 1 ? "1 tutor sin horario de atención." : $"{faltanHorario} tutores sin horario de atención.",
+            plan.Pendientes.Single(p => p.Id == "horarios").Detalle);
 
         var avisos = await Ok<AvisoPatDto[]>(await comision.GetAsync("/api/plan-accion/avisos"));
         Assert.Contains(avisos, a => a.Id.StartsWith("pat-plan-", StringComparison.Ordinal) && a.Pendientes.All(p => p.Responsable is "comision" or "tutores"));

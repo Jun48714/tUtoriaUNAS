@@ -474,6 +474,13 @@ export function PlanAccionPage() {
         )
       ) : esTutor ? (
         <MisDatos />
+      ) : !esComision ? (
+        <Alert tone="alerta" title="Sin acceso al plan">
+          <p>
+            El plan lo elabora la Comisión de Tutoría de la escuela: el docente designado
+            coordinador de escuela o la administración institucional.
+          </p>
+        </Alert>
       ) : null}
     </DirectoryPage>
   );

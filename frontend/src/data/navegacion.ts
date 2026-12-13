@@ -250,10 +250,20 @@ const navegacionCoordinadorEscuela: NavigationGroup[] = [
   },
 ];
 
+/** El Plan de Acción Tutorial de la escuela lo elabora la Comisión: en coordinación, solo administración institucional. */
+const sinPlanAccion = (grupos: NavigationGroup[]): NavigationGroup[] =>
+  grupos.map((grupo) => ({
+    ...grupo,
+    items: grupo.items.filter((item) => item.path !== 'plan-accion'),
+  }));
+
 export function gruposNavegacion(
-  usuario: { role: Role; coordinadorEscuela?: boolean } | null | undefined,
+  usuario:
+    { role: Role; coordinadorEscuela?: boolean; adminInstitucional?: boolean } | null | undefined,
 ): NavigationGroup[] {
   if (!usuario) return [];
+  if (usuario.role === 'coordinacion' && !usuario.adminInstitucional)
+    return sinPlanAccion(navigation.coordinacion);
   return usuario.role === 'tutor' && usuario.coordinadorEscuela
     ? [...navigation.tutor, ...navegacionCoordinadorEscuela]
     : navigation[usuario.role];

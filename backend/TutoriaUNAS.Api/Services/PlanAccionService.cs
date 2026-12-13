@@ -360,10 +360,10 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
                 plan is null ? "La Comisión aún no revisa los textos." : "Textos revisados.", "comision",
                 plan is not null, plan is null ? 0 : 1, 1),
             new("horarios", "Horario de los tutores",
-                completos == filasTutores.Length ? "Todos los tutores registraron su horario." : $"{filasTutores.Length - completos} tutores sin horario de atención.",
+                completos == filasTutores.Length ? "Todos los tutores registraron su horario." : filasTutores.Length - completos == 1 ? "1 tutor sin horario de atención." : $"{filasTutores.Length - completos} tutores sin horario de atención.",
                 "tutores", filasTutores.Length > 0 && completos == filasTutores.Length, completos, filasTutores.Length),
             new("asignaciones", "Estudiantes con docente tutor",
-                asignados == estudiantes.Length ? "Todos los estudiantes tienen tutor." : $"{estudiantes.Length - asignados} estudiantes sin tutor asignado.",
+                asignados == estudiantes.Length ? "Todos los estudiantes tienen tutor." : estudiantes.Length - asignados == 1 ? "1 estudiante sin tutor asignado." : $"{estudiantes.Length - asignados} estudiantes sin tutor asignado.",
                 "coordinacion", asignados == estudiantes.Length, asignados, estudiantes.Length),
         ];
 
