@@ -215,7 +215,8 @@ export function DocumentoPlan({ plan }: { plan: PlanAccion }) {
                   </thead>
                   <tbody>
                     {g.estudiantes.map((e, j) => (
-                      <tr key={e.codigo}>
+                      // El padrón trae algunos estudiantes sin código: la posición evita claves repetidas.
+                      <tr key={e.codigo || `sin-codigo-${j}`}>
                         <td className="pat-doc__centro">{j + 1}</td>
                         <td className="pat-mono">{e.codigo}</td>
                         <td>{e.nombre}</td>

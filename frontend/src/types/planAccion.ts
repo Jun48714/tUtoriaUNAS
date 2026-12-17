@@ -1,3 +1,5 @@
+import type { AlcanceActividad } from './domain';
+
 /** Contrato del Plan de Acción Tutorial (`/api/plan-accion`). */
 export interface SeccionPat {
   clave: string;
@@ -13,8 +15,9 @@ export interface ActividadPat {
   responsable: string;
   detalle: string;
   meses: number[];
-  origen: 'institucional' | 'escuela';
-  /** Solo las institucionales (i0, i1…): es la clave para editar sus meses. */
+  /** «tutor»: la programó un docente tutor con sus tutorados; sus meses siguen sus fechas. */
+  origen: 'institucional' | 'escuela' | 'tutor';
+  /** i0, i1… las institucionales; act-{id} las programadas: es la clave para editar sus meses. */
   clave?: string | null;
 }
 
@@ -102,6 +105,8 @@ export interface AvisoPat {
   ruta: string;
   pendientes: PendientePat[];
   aporte: AportePat | null;
+  /** Alcance de las actividades que se programan desde el aviso, si corresponde. */
+  actividades?: AlcanceActividad | null;
 }
 
 export const DIAS_ATENCION = [

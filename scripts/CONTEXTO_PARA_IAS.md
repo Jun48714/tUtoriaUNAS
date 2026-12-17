@@ -957,3 +957,80 @@ en el repositorio ni en producción, así que **no se inventó ningún dato**; s
 - Verificado por HTTPS: las 7 cuentas inician sesión y ven sus datos (admin: 3722 estudiantes y 348 docentes).
 - **Es una clave pública** (está en el README del repositorio): cambiarla tras la demostración, desde «Mi perfil» o con la
   administración de cuentas. No se creó ninguna cuenta nueva ni se tocó el código; sin commit.
+
+## 36. Actividades del plan para el tutor y el tutor coordinador (17 de diciembre de 2026, sin commit ni despliegue)
+
+Pedido: las actividades que solo editaba la administración («Plan e informe de tutoría», `ActividadesPlan`) también las
+programan el docente tutor (con sus tutorados) y el tutor coordinador (de toda la escuela), desde el aviso al ingresar.
+«Al final es lo mismo»: se reutiliza la misma tabla, el mismo endpoint y el mismo editor, sin tabla nueva.
+
+- Migración `022-actividades-por-alcance.sql`: columna `ActividadesPlan.Alcance` (`escuela` por defecto | `tutorados`,
+  con CHECK) y permiso `planes` del tutor `["ver","crear","editar","eliminar"]` (antes solo `ver`).
+- Reglas (`GestionSistemaService.PuedeGestionar`, aplicadas al crear, editar —estado anterior y nuevo— y eliminar):
+  coordinación, todas; tutor coordinador de escuela (`CoordinadorEscuela`), las de alcance `escuela`; todo tutor, las de
+  alcance `tutorados` cuyo responsable es él mismo. `ActividadInput.Alcance` es opcional: sin él se conserva el de la
+  actividad (el editor de coordinación no lo envía). Siguen las reglas de periodo abierto y de eliminación.
+- Visibilidad (`SistemaService`): el tutor ve las de la escuela y las suyas con tutorados, no las de otros docentes.
+- PAT: solo las de alcance `escuela` entran a los cuadros y al editor de meses. Nuevo pendiente de la Comisión
+  `actividades` («Actividades de la escuela»): completo con al menos una actividad propia en el año del plan.
+- Aviso al ingresar (`AvisoPatDto.Actividades` = `tutorados` | `escuela`): el tutor con tutorados lo ve hasta registrar
+  su horario **y** al menos una actividad con tutorados cuya fecha de inicio cae en el año del plan; el coordinador
+  lo ve mientras falten pendientes de la Comisión. En el aviso se programan ahí mismo.
+- Frontend: `components/planAccion/ActividadesPropias.tsx` (tabla + `EditorActividad` en línea) en el aviso, en «Mis
+  datos» (tarjeta «Actividades con mis tutorados») y, para el tutor coordinador, en «Plan de la escuela» (tarjeta
+  «Actividades de la escuela»; coordinación sigue con «Plan e informe de tutoría»). `EditorActividad` acepta `alcance`,
+  `responsableFijo`, `responsables` y `fechasSugeridas` (año del plan, abril). `CoordPlan` marca «con sus tutorados».
+- Verificado: backend 191/191 contra PostgreSQL local (`scripts/Test-Postgres.ps1`; prueba nueva
+  `CadaTutorProgramaSusActividadesYElCoordinadorLasDeLaEscuela` y la del aviso del tutor ampliada), frontend 348/348,
+  `tsc -b`, ESLint y Prettier. La API local aplicó la 022 sobre la base de trabajo (32 actividades quedaron `escuela`).
+  **No** se probó en el navegador con sesión: no hay contraseña de demostración local documentada.
+- Pendiente: avisar a los tutorados cuando su tutor programa una actividad (no se hizo); commit y despliegue (en
+  producción la 022 corre sola con `migrate`).
+
+**Segunda ronda del mismo día.** El usuario aclaró: «esas actividades programadas [Tablas 1 y 2] son parte del plan de
+acción tutorial anual, o sea del tutor coordinador de cada escuela» y «el modal se ve feo: solo un mensaje si hay o no
+actividades e ir al plan a programarlas; ahí, una vista bonita para programar, tanto tutor como tutor coordinador».
+
+- Modal (`AvisoPlanAccion`): ya no lleva formulario de actividades; muestra un `Alert` con el detalle del pendiente
+  `actividades` y el botón principal pasa a «Programar actividades» (va a `/tutor/plan-accion`). Los datos del tutor
+  (DNI, horario) siguen completándose ahí.
+- Plan de la escuela: `CronogramaActividades` reemplaza a `EditorMeses` (borrado) y a la tarjeta anterior. Muestra las
+  Tablas 1 y 2 como en el documento (actividad, responsable, casillas X por mes; institucionales y «Propia de la
+  escuela»), «Guardar meses», «Programar actividad» y «Agregar actividad al semestre I/II». Sirve para el tutor
+  coordinador y para la administración con escuela elegida.
+- «Mis datos» del tutor: `ActividadesPropias` con la misma tabla por semestre (X de solo lectura) y su propio botón.
+- `FormActividadPlan` (panel lateral): actividad, responsable (solo escuela), semestre, meses como chips y meta;
+  problemática y objetivo plegados como opcionales (solo para el F01). Las fechas salen de los meses (primer día del
+  primero, último del último). En la escuela, si los meses no son seguidos, guarda además la clave `meses.act-{id}`
+  del plan; el tutor debe marcar meses seguidos. Editar y eliminar desde el mismo panel. Utilidades en `meses.ts`.
+- Backend: problemática, objetivo y meta pasan a opcionales (la actividad sigue obligatoria); editar y eliminar
+  aceptan, además del periodo en curso, actividades cuya fecha de inicio aún no llega (el PAT del año siguiente se
+  programa antes). Detalle del pendiente del tutor: «Aún no programas actividades con tus tutorados para {año}.».
+- Se revirtieron los cambios a `EditorActividad` de la primera ronda (coordinación lo usa igual que antes).
+- Arreglo de paso: `DocumentoPlan` usaba el código del estudiante como clave y el padrón local tiene alumnos sin código
+  (aviso de React «same key»); ahora usa la posición como respaldo.
+- Verificado: backend 191/191 (Release), frontend 353/353, `tsc -b`, ESLint y Prettier. En el navegador local (cuentas
+  de la semilla de desarrollo): DOC-0423 vio el modal con solo el mensaje, programó, editó y eliminó una actividad con
+  tutorados; DOC-0421 (coordinador local) programó una actividad de escuela en marzo y junio (meses sueltos) que salió
+  en la Tabla 1 y luego la eliminó. Sin errores de consola.
+
+**Tercera ronda del mismo día.** Pedido: «las actividades del tutor y del tutor coordinador también figuren en el plan de
+acción tutorial anual […]; si el tutor crea una actividad, se refleje en el tutor coordinador y en admin […]; límite de 3
+actividades por tutor y 5 por tutor coordinador; admin sin limitación; al finalizar sube todo a main».
+
+- PAT: `PlanAccionService.Actividades` incluye también las de alcance `tutorados` con origen `tutor`, responsable
+  «Docente tutor: {nombre}» y meses según sus fechas (la Comisión no los mueve: `PUT meses` las rechaza). Salen en las
+  Tablas 1 y 2, la vista previa y el Word. El pendiente «Actividades de la escuela» sigue contando solo las de escuela.
+- Visibilidad: el tutor coordinador ve todas las actividades de su escuela (antes solo escuela + suyas); la
+  administración ya las veía; el tutor ve las de la escuela y las suyas.
+- Migración `023-actividades-creador.sql`: `ActividadesPlan.CreadoPor` (persona que la programó; las antiguas quedan
+  nulas y no cuentan). `GestionSistemaService.ExigirLimiteAnual`: por año del plan (año de la fecha de inicio) y por
+  alcance, `LimiteTutor = 3` (con tutorados) y `LimiteCoordinador = 5` (de escuela), contando `CreadoPor`; la
+  administración no tiene límite. Solo se exige al crear, o al editar una propia que cambia de año o de alcance (corregir
+  no bloquea). Bloqueo `pg_advisory_xact_lock` por docente para que dos guardados a la vez no pasen el límite. HTTP 409.
+- Frontend: en el cronograma, las del tutor llevan «Del tutor con sus tutorados», X fijas y sin editar (fila `fija` en
+  `TablaCronograma`); contador «Programaste N de 5» para el tutor coordinador y «Programaste N de 3» en «Mis datos»;
+  los botones de programar se desactivan al llegar al límite (`LIMITE_TUTOR`/`LIMITE_COORDINADOR` en `meses.ts`).
+- Verificado: backend (Release) con la prueba ampliada (plan con la del tutor, visibilidad, 3/5, admin sin límite,
+  editar sin bloqueo), frontend 354/354, tsc, ESLint y Prettier; en el navegador local DOC-0421 programó una con sus
+  tutorados y apareció en su cronograma de escuela y en el documento; luego se eliminó.

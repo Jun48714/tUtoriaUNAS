@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Sheet } from '../ui/Sheet';
+import { Alert } from '../ui/Alert';
 import { FormAporteTutor } from './FormAporteTutor';
 import { ListaPendientes } from './ListaPendientes';
 import { useAvisosPlan } from '../../hooks/usePlanAccion';
@@ -18,9 +19,29 @@ function leerOcultos(): string[] {
   }
 }
 
+/** Solo informa si ya hay actividades programadas; se programan en la página del plan. */
+function MensajeActividades({ aviso }: { aviso: AvisoPat }) {
+  const actividades = aviso.pendientes.find((p) => p.id === 'actividades');
+  if (!actividades) return null;
+  return (
+    <Alert
+      tone={actividades.completo ? 'ok' : 'alerta'}
+      title={
+        aviso.actividades === 'escuela'
+          ? 'Cronograma de la escuela'
+          : 'Actividades con tus tutorados'
+      }
+    >
+      {actividades.detalle}
+      {!actividades.completo && ' Prográmalas en el plan.'}
+    </Alert>
+  );
+}
+
 /**
  * Aviso al ingresar: mientras al tutor o a la Comisión le falte su parte del Plan de Acción Tutorial,
- * muestra lo que falta y deja completarlo ahí mismo. «Más tarde» lo oculta hasta la próxima sesión.
+ * muestra lo que falta. Los datos del tutor se completan ahí mismo; de las actividades solo avisa si hay o no y
+ * lleva al plan para programarlas. «Más tarde» lo oculta hasta la próxima sesión.
  */
 export function AvisoPlanAccion({ activo }: { activo: boolean }) {
   const navigate = useNavigate();
@@ -43,6 +64,9 @@ export function AvisoPlanAccion({ activo }: { activo: boolean }) {
   }
 
   const principal = visibles[0]!;
+  const faltanActividades = visibles.some((a) =>
+    a.pendientes.some((p) => p.id === 'actividades' && !p.completo),
+  );
   return (
     <Sheet
       title={principal.titulo}
@@ -65,7 +89,7 @@ export function AvisoPlanAccion({ activo }: { activo: boolean }) {
               navigate(principal.ruta);
             }}
           >
-            Ir al plan
+            {faltanActividades ? 'Programar actividades' : 'Ir al plan'}
           </button>
         </div>
       }
@@ -74,8 +98,13 @@ export function AvisoPlanAccion({ activo }: { activo: boolean }) {
         {visibles.map((aviso) => (
           <section key={aviso.id} className="stack pat-aviso__bloque" aria-label={aviso.titulo}>
             {aviso !== principal && <h3 className="pat-aviso__subtitulo">{aviso.titulo}</h3>}
-            <ListaPendientes pendientes={aviso.pendientes} />
+            {aviso.pendientes.some((p) => p.id !== 'actividades') && (
+              <ListaPendientes
+                pendientes={aviso.pendientes.filter((p) => p.id !== 'actividades')}
+              />
+            )}
             {aviso.aporte && <FormAporteTutor aporte={aviso.aporte} />}
+            <MensajeActividades aviso={aviso} />
           </section>
         ))}
       </div>

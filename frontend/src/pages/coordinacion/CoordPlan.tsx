@@ -129,7 +129,10 @@ export function CoordPlan() {
       render: (a) => (
         <span className="plan-activity-name">
           <strong>{a.actividad}</strong>
-          <small>{a.responsable}</small>
+          <small>
+            {a.responsable}
+            {a.alcance === 'tutorados' && ' · con sus tutorados'}
+          </small>
           {portal.institucional && <small>{escuelaDe(a.escuelaId)}</small>}
         </span>
       ),

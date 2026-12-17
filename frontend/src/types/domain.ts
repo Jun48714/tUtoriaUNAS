@@ -520,7 +520,13 @@ export interface ActividadPlan {
   avance: number;
   estado: 'planificada' | 'en-ejecucion' | 'culminada' | 'reprogramada';
   aprobacion: string;
+  /** «escuela»: toda la escuela (entra al Plan de Acción Tutorial); «tutorados»: del tutor responsable con sus tutorados. */
+  alcance?: AlcanceActividad;
+  /** Persona que la programó: cuenta para el límite anual (3 por tutor, 5 por tutor coordinador). */
+  creadoPor?: string | null;
 }
+
+export type AlcanceActividad = 'escuela' | 'tutorados';
 
 export interface RevisionInforme {
   id: string;

@@ -56,8 +56,100 @@ public sealed class PlanAccionTests(PostgresFixture fixture) : IClassFixture<Pos
         Assert.Equal(1, guardado.Version);
         Assert.Equal("Jueves", guardado.Dia);
         Assert.Equal(HttpStatusCode.Conflict, (await tutor.PutAsJsonAsync("/api/plan-accion/mi-aporte", AporteValido)).StatusCode);
-        Assert.Empty(await Ok<AvisoPatDto[]>(await tutor.GetAsync("/api/plan-accion/avisos")));
         Assert.Equal(HttpStatusCode.Forbidden, (await estudiante.GetAsync("/api/plan-accion/mi-aporte")).StatusCode);
+
+        // Con el horario registrado, el aviso sigue hasta que programe una actividad con sus tutorados del año del plan.
+        var soloActividades = Assert.Single(await Ok<AvisoPatDto[]>(await tutor.GetAsync("/api/plan-accion/avisos")));
+        Assert.Null(soloActividades.Aporte);
+        Assert.Equal("tutorados", soloActividades.Actividades);
+        Assert.False(Assert.Single(soloActividades.Pendientes).Completo);
+        await Ok<System.Text.Json.JsonElement>(await tutor.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0423", "tutorados")));
+        Assert.Empty(await Ok<AvisoPatDto[]>(await tutor.GetAsync("/api/plan-accion/avisos")));
+    }
+
+    private static ActividadInput Actividad(int anio, string responsable, string? alcance, string nombre = "Taller ficticio con tutorados") =>
+        new(0, "Problemática ficticia", "Objetivo ficticio", nombre, "Meta ficticia", $"{anio}-04-06", $"{anio}-04-30", responsable, "",
+            "", 0, "planificada", alcance);
+
+    [PostgresFact]
+    public async Task CadaTutorProgramaSusActividadesYElCoordinadorLasDeLaEscuela()
+    {
+        await using (var scope = fixture.App.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TutoriaDbContext>();
+            await db.Usuarios.Where(u => u.Id == "DOC-0421").ExecuteUpdateAsync(u => u.SetProperty(x => x.CoordinadorEscuela, true));
+        }
+        using var comun = await fixture.Login("DOC-0422", "tutor");
+        using var coordinador = await fixture.Login("DOC-0421", "tutor");
+        var anio = PlanAccionService.AnioVigente(DateTimeOffset.UtcNow);
+        static async Task<string> Crear(HttpResponseMessage r) =>
+            (await Ok<System.Text.Json.JsonElement>(r)).GetProperty("id").GetString()!;
+
+        // El tutor común solo programa con sus tutorados y como responsable él mismo.
+        Assert.Equal(HttpStatusCode.Forbidden, (await comun.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0422", "escuela"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await comun.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0421", "tutorados"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await comun.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0422", "todos"))).StatusCode);
+        var propia = await Crear(await comun.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0422", "tutorados", "Taller ficticio de DOC-0422")));
+
+        // El coordinador de escuela programa las de toda la escuela, pero no toca las de los tutorados de otro docente.
+        // Para el cronograma basta el nombre: problemática, objetivo y meta son del informe F01.
+        Assert.Equal(HttpStatusCode.BadRequest, (await coordinador.PostAsJsonAsync("/api/sistema/plan",
+            Actividad(anio, "DOC-0422", "escuela", " ") with { Problematica = "", Objetivo = "", Meta = "" })).StatusCode);
+        var deEscuela = await Crear(await coordinador.PostAsJsonAsync("/api/sistema/plan",
+            Actividad(anio, "DOC-0422", "escuela", "Jornada ficticia de la escuela") with { Problematica = "", Objetivo = "", Meta = "" }));
+        Assert.Equal(HttpStatusCode.Forbidden, (await coordinador.PutAsJsonAsync("/api/sistema/plan/" + propia,
+            Actividad(anio, "DOC-0422", "tutorados", "Editada por otro") with { Version = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await comun.PutAsJsonAsync("/api/sistema/plan/" + deEscuela,
+            Actividad(anio, "DOC-0422", "escuela", "Editada por el tutor") with { Version = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await comun.DeleteAsync($"/api/sistema/plan/{deEscuela}?version=1")).StatusCode);
+
+        // El plan anual lleva las de la escuela y las de cada tutor con sus tutorados.
+        var plan = await Ok<PlanAccionDto>(await coordinador.GetAsync("/api/plan-accion"));
+        Assert.Contains(plan.Actividades, a => a.Actividad == "Jornada ficticia de la escuela" && a.Origen == "escuela");
+        var delTutor = Assert.Single(plan.Actividades, a => a.Actividad == "Taller ficticio de DOC-0422");
+        Assert.Equal("tutor", delTutor.Origen);
+        Assert.Equal([4], delTutor.Meses);
+        Assert.True(plan.Pendientes.Single(p => p.Id == "actividades").Completo);
+        // La Comisión no mueve los meses de la actividad de un tutor: siguen sus fechas.
+        Assert.Equal(HttpStatusCode.BadRequest, (await coordinador.PutAsJsonAsync("/api/plan-accion/meses",
+            new { version = plan.Version, meses = new Dictionary<string, int[]> { [delTutor.Clave!] = [5] } })).StatusCode);
+
+        // El tutor coordinador ve todas las de su escuela; el tutor, las de la escuela y las suyas.
+        static async Task<string?[]> Vistas(HttpClient cliente) =>
+            (await Ok<System.Text.Json.JsonElement>(await cliente.GetAsync("/api/tutoria/estado"))).GetProperty("sistema")
+                .GetProperty("actividadesPlan").EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToArray();
+        Assert.Contains(deEscuela, await Vistas(coordinador));
+        Assert.Contains(propia, await Vistas(coordinador));
+        Assert.Contains(deEscuela, await Vistas(comun));
+
+        // Límite por año del plan: 3 por tutor y 5 por tutor coordinador; la administración no tiene límite.
+        for (var i = 2; i <= GestionSistemaService.LimiteTutor; i++)
+            await Crear(await comun.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0422", "tutorados", $"Límite ficticio tutor {i}")));
+        var excedeTutor = await comun.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0422", "tutorados", "Límite ficticio tutor extra"));
+        Assert.Equal(HttpStatusCode.Conflict, excedeTutor.StatusCode);
+        Assert.Contains("máximo por tutor", await excedeTutor.Content.ReadAsStringAsync());
+        for (var i = 2; i <= GestionSistemaService.LimiteCoordinador; i++)
+            await Crear(await coordinador.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0421", "escuela", $"Límite ficticio escuela {i}")));
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await coordinador.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0421", "escuela", "Límite ficticio escuela extra"))).StatusCode);
+        // Corregir una que ya tiene no cuenta como una nueva.
+        await Ok<System.Text.Json.JsonElement>(await coordinador.PutAsJsonAsync("/api/sistema/plan/" + deEscuela,
+            Actividad(anio, "DOC-0422", "escuela", "Jornada ficticia de la escuela") with { Version = 1, Meta = "Meta corregida" }));
+        using (var admin = await fixture.Login("coordinacion.tutoria", "coordinacion"))
+            await Crear(await admin.PostAsJsonAsync("/api/sistema/plan", Actividad(anio, "DOC-0421", "escuela", "Límite ficticio de la administración")));
+        await using (var scope = fixture.App.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TutoriaDbContext>();
+            await db.ActividadesPlan.Where(a => a.Actividad.StartsWith("Límite ficticio")).ExecuteDeleteAsync();
+        }
+
+        await Ok<System.Text.Json.JsonElement>(await comun.PutAsJsonAsync("/api/sistema/plan/" + propia,
+            Actividad(anio, "DOC-0422", "tutorados", "Taller ficticio de DOC-0422") with { Version = 1, Avance = 20, Estado = "en-ejecucion" }));
+        Assert.Equal(HttpStatusCode.Conflict, (await comun.DeleteAsync($"/api/sistema/plan/{propia}?version=2")).StatusCode);
+        await Ok<System.Text.Json.JsonElement>(await comun.PutAsJsonAsync("/api/sistema/plan/" + propia,
+            Actividad(anio, "DOC-0422", "tutorados", "Taller ficticio de DOC-0422") with { Version = 2 }));
+        Assert.Equal(HttpStatusCode.NoContent, (await comun.DeleteAsync($"/api/sistema/plan/{propia}?version=3")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await coordinador.DeleteAsync($"/api/sistema/plan/{deEscuela}?version=2")).StatusCode);
     }
 
     [PostgresFact]
@@ -147,7 +239,7 @@ public sealed class PlanAccionTests(PostgresFixture fixture) : IClassFixture<Pos
             await db.SaveChangesAsync();
         }
         var conPropia = await Ok<PlanAccionDto>(await comision.GetAsync("/api/plan-accion"));
-        var propia = Assert.Single(conPropia.Actividades, a => a.Origen == "escuela");
+        var propia = Assert.Single(conPropia.Actividades, a => a.Origen == "escuela" && a.Actividad == "Feria ficticia de tutoría");
         Assert.Equal([9, 10, 11], propia.Meses);
         Assert.Equal(HttpStatusCode.BadRequest, (await comision.PutAsJsonAsync("/api/plan-accion/meses",
             new { version = conPropia.Version, meses = new Dictionary<string, int[]> { [propia.Clave!] = [4] } })).StatusCode);

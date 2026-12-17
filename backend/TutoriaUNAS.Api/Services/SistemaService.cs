@@ -126,7 +126,9 @@ public sealed class SistemaService(TutoriaDbContext db, ITutoriaContext context,
                 && (actor.Rol == "coordinacion" || s.EstudianteId == actor.Id)).OrderByDescending(s => s.Creado).Take(500).ToArrayAsync(ct) : [];
         var actividades = actor.Puede("planes",
             "ver") ? await db.ActividadesPlan.AsNoTracking()
-                .Where(a => institucional ? escuelasActivas.Contains(a.EscuelaId) : a.EscuelaId == actor.EscuelaId).OrderBy(a => a.Id).Take(500)
+                .Where(a => institucional ? escuelasActivas.Contains(a.EscuelaId) : a.EscuelaId == actor.EscuelaId)
+                // El tutor ve las de la escuela y las suyas con tutorados; el tutor coordinador, todas las de su escuela.
+                .Where(a => actor.Rol != "tutor" || actor.CoordinadorEscuela || a.Alcance == "escuela" || a.ResponsableId == actor.Id).OrderBy(a => a.Id).Take(500)
                 .ToArrayAsync(ct) : [];
         var idsResponsables = actividades.Select(a => a.ResponsableId).Distinct().ToArray();
         var responsables = idsResponsables.Length == 0
@@ -187,7 +189,7 @@ public sealed class SistemaService(TutoriaDbContext db, ITutoriaContext context,
                 a.ResponsableId,
                     responsable = responsables.TryGetValue(a.ResponsableId,
                         out var nombreResp) && nombreResp.Length > 0 ? nombreResp : "Por confirmar",
-                    a.Evidencia, a.Avance, a.Estado, a.Aprobacion, a.Version })).ToArray(),
+                    a.Evidencia, a.Avance, a.Estado, a.Aprobacion, a.Alcance, a.CreadoPor, a.Version })).ToArray(),
             actor.Puede("cuentas",
                 "ver") ? usuarios.Values.Where(u => u.Rol != "coordinacion").Select(u => Elemento(new { u.Id, u.PersonaId, rol = u.Rol,
                     identifier = u.Identificador, nombre = u.Nombre, u.Activo, u.Version })).ToArray() : [],

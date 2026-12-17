@@ -22,7 +22,8 @@ public sealed record ResolverSolicitudInput([property: JsonRequired] int Version
     int? AsignacionVersion = null);
 public sealed record AccesoInput([property: JsonRequired] int Version, [property: JsonRequired] bool Activo);
 public sealed record ActividadInput([property: JsonRequired] int Version, string Problematica, string Objetivo, string Actividad, string Meta,
-    string FechaInicio, string FechaFin, string ResponsableId, string Evidencia, string Aprobacion, [property: JsonRequired] int Avance, string Estado);
+    string FechaInicio, string FechaFin, string ResponsableId, string Evidencia, string Aprobacion, [property: JsonRequired] int Avance, string Estado,
+    string? Alcance = null);
 public sealed record PeriodoInput([property: JsonRequired] int Version, string Inicio, string Fin, string EntrevistasHasta, string InformesHasta,
     [property: JsonRequired] bool Cerrado);
 public sealed record SeguimientoInput([property: JsonRequired] int Version, string Estado, string Nota, string ResponsableArea, string SiguienteAccion,

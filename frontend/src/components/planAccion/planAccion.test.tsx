@@ -6,8 +6,10 @@ import type * as ApiClient from '../../services/apiClient';
 import type { AvisoPat, PlanAccion } from '../../types/planAccion';
 import { AvisoPlanAccion } from './AvisoPlanAccion';
 import { DocumentoPlan } from './DocumentoPlan';
-import { EditorMeses } from './EditorMeses';
+import { CronogramaActividades } from './CronogramaActividades';
+import { FormActividadPlan } from './FormActividadPlan';
 import { ListaPendientes } from './ListaPendientes';
+import { fechasDeMeses, mesesDeFechas, sonSeguidos } from './meses';
 
 // jsdom no implementa el elemento dialog que usa Sheet.
 const prototipo = HTMLDialogElement.prototype;
@@ -45,12 +47,17 @@ vi.mock('../../services/apiClient', async (original) => ({
   apiJson: (path: string, method = 'GET', body?: unknown) => {
     api.llamadas.push({ path, method, body });
     if (path.endsWith('/avisos')) return Promise.resolve(api.avisos);
+    if (method === 'POST') return Promise.resolve({ id: 'PLAN-NUEVA' });
     if (method === 'PUT') {
       api.avisos = [];
       return Promise.resolve({});
     }
     return Promise.resolve(null);
   },
+}));
+
+vi.mock('../../hooks/useAuth', () => ({
+  useAuth: () => ({ user: { personaId: 'DOC-0423', name: 'Carmen Ríos', role: 'tutor' } }),
 }));
 
 const avisoTutor: AvisoPat = {
@@ -149,6 +156,145 @@ describe('Aviso del Plan de Acción Tutorial', () => {
       expect(api.llamadas.filter((l) => l.path.endsWith('/avisos'))).toHaveLength(2),
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('Actividades desde el aviso', () => {
+  beforeEach(() => {
+    api.avisos = [
+      {
+        ...avisoTutor,
+        titulo: 'Plan de Acción Tutorial 2027: programa tus actividades',
+        pendientes: [
+          {
+            id: 'actividades',
+            titulo: 'Actividades con tus tutorados',
+            detalle: 'Aún no programas actividades con tus tutorados para 2027.',
+            responsable: 'tutor',
+            completo: false,
+            avance: 0,
+            total: 1,
+          },
+        ],
+        aporte: null,
+        actividades: 'tutorados',
+      },
+    ];
+    api.llamadas = [];
+    sessionStorage.clear();
+  });
+
+  it('solo avisa que faltan actividades y lleva al plan para programarlas', async () => {
+    montar();
+    const dialogo = await screen.findByRole('dialog', {
+      name: 'Plan de Acción Tutorial 2027: programa tus actividades',
+    });
+    expect(
+      within(dialogo).getByText(/Aún no programas actividades con tus tutorados para 2027/),
+    ).toBeInTheDocument();
+    // Sin formulario de actividades dentro del aviso.
+    expect(within(dialogo).queryByLabelText('Actividad')).not.toBeInTheDocument();
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Programar actividades' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
+describe('Formulario de una actividad del plan', () => {
+  beforeEach(() => {
+    api.llamadas = [];
+  });
+
+  function abrir(props: Partial<Parameters<typeof FormActividadPlan>[0]> = {}) {
+    const alGuardar = vi.fn();
+    render(
+      <FormActividadPlan
+        anio={2027}
+        alcance="tutorados"
+        responsableFijo="DOC-0423"
+        onCerrar={() => undefined}
+        onGuardado={alGuardar}
+        {...props}
+      />,
+    );
+    return { dialogo: screen.getByRole('dialog'), alGuardar };
+  }
+
+  it('el tutor programa con sus tutorados: a su nombre y con fechas de los meses marcados', async () => {
+    const { dialogo, alGuardar } = abrir();
+    // Es su actividad: no elige responsable.
+    expect(within(dialogo).queryByText('Responsable')).not.toBeInTheDocument();
+    fireEvent.change(within(dialogo).getByLabelText('Actividad'), {
+      target: { value: 'Taller de hábitos de estudio' },
+    });
+    const programar = within(dialogo).getByRole('button', { name: 'Programar' });
+    expect(programar).toBeDisabled();
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Abr' }));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'May' }));
+    fireEvent.click(programar);
+
+    await waitFor(() => expect(alGuardar).toHaveBeenCalled());
+    expect(api.llamadas.find((l) => l.method === 'POST')).toMatchObject({
+      path: '/api/sistema/plan',
+      body: {
+        actividad: 'Taller de hábitos de estudio',
+        responsableId: 'DOC-0423',
+        alcance: 'tutorados',
+        fechaInicio: '2027-04-01',
+        fechaFin: '2027-05-31',
+        problematica: '',
+        estado: 'planificada',
+      },
+    });
+  });
+
+  it('pide meses seguidos cuando no puede guardar meses sueltos', () => {
+    const { dialogo } = abrir();
+    fireEvent.change(within(dialogo).getByLabelText('Actividad'), { target: { value: 'Taller' } });
+    fireEvent.click(within(dialogo).getByRole('button', { name: /II/ }));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Ago' }));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Oct' }));
+    expect(within(dialogo).getByRole('alert')).toHaveTextContent('Marca meses seguidos');
+    expect(within(dialogo).getByRole('button', { name: 'Programar' })).toBeDisabled();
+  });
+
+  it('en la escuela guarda en el plan los meses sueltos de la actividad nueva', async () => {
+    const guardarMeses = vi.fn(() => Promise.resolve());
+    const { dialogo, alGuardar } = abrir({
+      alcance: 'escuela',
+      responsableFijo: undefined,
+      responsables: [{ value: 'DOC-0421', label: 'Vela Ríos Luis Alberto' }],
+      guardarMeses,
+    });
+    fireEvent.change(within(dialogo).getByLabelText('Actividad'), {
+      target: { value: 'Jornada de integración' },
+    });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Mar' }));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Jun' }));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Programar' }));
+
+    await waitFor(() => expect(alGuardar).toHaveBeenCalled());
+    expect(api.llamadas.find((l) => l.method === 'POST')).toMatchObject({
+      body: {
+        responsableId: 'DOC-0421',
+        alcance: 'escuela',
+        fechaInicio: '2027-03-01',
+        fechaFin: '2027-06-30',
+      },
+    });
+    expect(guardarMeses).toHaveBeenCalledWith('act-PLAN-NUEVA', [3, 6]);
+  });
+});
+
+describe('Meses del cronograma', () => {
+  it('convierte meses en fechas y fechas en meses del semestre', () => {
+    expect(fechasDeMeses(2028, [7, 5])).toEqual({ inicio: '2028-05-01', fin: '2028-07-31' });
+    expect(fechasDeMeses(2028, [2])).toEqual({ inicio: '2028-02-01', fin: '2028-02-29' });
+    expect(fechasDeMeses(2027, [12])).toEqual({ inicio: '2027-12-01', fin: '2027-12-31' });
+    expect(mesesDeFechas('2027-06-10', '2027-09-30')).toEqual([6, 7]);
+    expect(mesesDeFechas('2027-09-04', '2028-01-20')).toEqual([9]);
+    expect(sonSeguidos([4, 5, 6])).toBe(true);
+    expect(sonSeguidos([4, 6])).toBe(false);
+    expect(sonSeguidos([])).toBe(false);
   });
 });
 
@@ -311,7 +457,7 @@ describe('Relación de riesgo y facultad en el documento', () => {
   });
 });
 
-describe('Editor de meses del plan', () => {
+describe('Cronograma de actividades del plan', () => {
   const plan: PlanAccion = {
     escuelaId: 'E-PRB',
     unidad: 'Escuela Profesional de Prueba',
@@ -339,6 +485,15 @@ describe('Editor de meses del plan', () => {
         origen: 'escuela',
         clave: 'act-PLAN-E-IIS-1',
       },
+      {
+        semestre: 'I',
+        actividad: 'Taller ficticio de hábitos de estudio',
+        responsable: 'Docente tutor: Ríos Valverde Carmen Julia',
+        detalle: '',
+        meses: [5],
+        origen: 'tutor',
+        clave: 'act-PLAN-E-IIS-2',
+      },
     ],
     tutores: [],
     tutorados: [],
@@ -354,7 +509,7 @@ describe('Editor de meses del plan', () => {
     return render(
       <QueryClientProvider client={cliente}>
         <MemoryRouter>
-          <EditorMeses plan={plan} />
+          <CronogramaActividades plan={plan} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -369,6 +524,30 @@ describe('Editor de meses del plan', () => {
     expect(screen.getByText('Tutorías grupales e individuales')).toBeInTheDocument();
     expect(screen.getByText('Feria ficticia de tutoría')).toBeInTheDocument();
     expect(screen.getByText('Propia de la escuela')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Semestre 2027-I' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Semestre 2027-II' })).toBeInTheDocument();
+  });
+
+  it('muestra la actividad de un tutor en el plan, con sus meses fijos y sin editarla', () => {
+    montar();
+    const fila = screen
+      .getByText('Taller ficticio de hábitos de estudio')
+      .closest('tr') as HTMLElement;
+    expect(within(fila).getByText('Del tutor con sus tutorados')).toBeInTheDocument();
+    expect(within(fila).getByText('Docente tutor: Ríos Valverde Carmen Julia')).toBeInTheDocument();
+    expect(within(fila).queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(within(fila).getByLabelText('Se ejecuta en May')).toBeInTheDocument();
+    expect(within(fila).queryByRole('button')).not.toBeInTheDocument();
+    // El tutor coordinador ve cuántas de sus 5 lleva.
+    expect(screen.getByText(/Programaste 0 de 5 actividades de la escuela/)).toBeInTheDocument();
+  });
+
+  it('el tutor coordinador programa desde el cronograma y elige al responsable', () => {
+    montar();
+    fireEvent.click(screen.getByRole('button', { name: /Agregar actividad al semestre II/ }));
+    const dialogo = screen.getByRole('dialog', { name: 'Programar actividad' });
+    expect(within(dialogo).getByText('Responsable')).toBeInTheDocument();
+    expect(within(dialogo).getByRole('button', { name: 'Ago' })).toBeInTheDocument();
   });
 
   it('guarda solo las actividades que cambiaron', async () => {
@@ -376,8 +555,10 @@ describe('Editor de meses del plan', () => {
     const guardar = screen.getByRole('button', { name: /Guardar meses/ });
     expect(guardar).toBeDisabled();
 
-    const fila = screen.getByText('Tutorías grupales e individuales').closest('.pat-meses__fila');
-    fireEvent.click(within(fila as HTMLElement).getByLabelText('Jun'));
+    const fila = screen.getByText('Tutorías grupales e individuales').closest('tr');
+    fireEvent.click(
+      within(fila as HTMLElement).getByLabelText('Tutorías grupales e individuales: Jun'),
+    );
     expect(guardar).toBeEnabled();
     fireEvent.click(guardar);
 
@@ -391,9 +572,9 @@ describe('Editor de meses del plan', () => {
 
   it('no deja guardar una actividad sin meses', () => {
     montar();
-    const fila = screen.getByText('Feria ficticia de tutoría').closest('.pat-meses__fila');
-    fireEvent.click(within(fila as HTMLElement).getByLabelText('Set'));
-    fireEvent.click(within(fila as HTMLElement).getByLabelText('Oct'));
+    const fila = screen.getByText('Feria ficticia de tutoría').closest('tr');
+    fireEvent.click(within(fila as HTMLElement).getByLabelText('Feria ficticia de tutoría: Set'));
+    fireEvent.click(within(fila as HTMLElement).getByLabelText('Feria ficticia de tutoría: Oct'));
     expect(
       screen.getByText('Cada actividad debe tener al menos un mes marcado.'),
     ).toBeInTheDocument();

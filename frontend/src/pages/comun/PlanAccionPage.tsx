@@ -13,8 +13,9 @@ import { PersonCell } from '../../components/ui/PersonCell';
 import { Stat } from '../../components/ui/Stat';
 import { Badge } from '../../components/ui/StatusBadge';
 import { Tabs } from '../../components/ui/Tabs';
+import { ActividadesPropias } from '../../components/planAccion/ActividadesPropias';
 import { DocumentoPlan } from '../../components/planAccion/DocumentoPlan';
-import { EditorMeses } from '../../components/planAccion/EditorMeses';
+import { CronogramaActividades } from '../../components/planAccion/CronogramaActividades';
 import { FormAporteTutor } from '../../components/planAccion/FormAporteTutor';
 import { useAuth } from '../../hooks/useAuth';
 import { useMiAportePlan, usePlanAccion, useRefrescarPlan } from '../../hooks/usePlanAccion';
@@ -128,35 +129,38 @@ function MisDatos() {
     );
   const datos = aporte.data;
   return (
-    <div className="pat-columnas">
-      <Card>
-        <CardHead
-          title={`Mis datos · Plan ${datos.anio}`}
-          actions={
-            <Badge tone={datos.version > 0 ? 'ok' : 'alerta'}>
-              {datos.version > 0 ? 'Registrado' : 'Pendiente'}
-            </Badge>
-          }
-        />
-        <CardBody>
-          <FormAporteTutor key={datos.version} aporte={datos} />
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHead title="Mis tutorados" description={`${datos.tutorados.length} en el plan`} />
-        <CardBody flush>
-          <DataTable
-            caption="Tutorados que figuran a tu cargo en el plan"
-            rows={datos.tutorados}
-            columns={columnasTutorados}
-            rowKey={(t) => t.codigo}
-            pageSize={8}
-            pagination="auto"
-            compact
-            emptyTitle="Sin tutorados asignados"
+    <div className="stack">
+      <ActividadesPropias anio={datos.anio} />
+      <div className="pat-columnas">
+        <Card>
+          <CardHead
+            title={`Mis datos · Plan ${datos.anio}`}
+            actions={
+              <Badge tone={datos.version > 0 ? 'ok' : 'alerta'}>
+                {datos.version > 0 ? 'Registrado' : 'Pendiente'}
+              </Badge>
+            }
           />
-        </CardBody>
-      </Card>
+          <CardBody>
+            <FormAporteTutor key={datos.version} aporte={datos} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHead title="Mis tutorados" description={`${datos.tutorados.length} en el plan`} />
+          <CardBody flush>
+            <DataTable
+              caption="Tutorados que figuran a tu cargo en el plan"
+              rows={datos.tutorados}
+              columns={columnasTutorados}
+              rowKey={(t) => t.codigo}
+              pageSize={8}
+              pagination="auto"
+              compact
+              emptyTitle="Sin tutorados asignados"
+            />
+          </CardBody>
+        </Card>
+      </div>
     </div>
   );
 }
@@ -302,13 +306,7 @@ function EditorTextos({ plan }: { plan: PlanAccion }) {
   );
 }
 
-function PlanEscuela({
-  plan,
-  enlaceActividades,
-}: {
-  plan: PlanAccion;
-  enlaceActividades?: boolean;
-}) {
+function PlanEscuela({ plan }: { plan: PlanAccion }) {
   const horarios = plan.pendientes.find((p) => p.id === 'horarios');
   const asignaciones = plan.pendientes.find((p) => p.id === 'asignaciones');
   const faltantes = plan.pendientes.filter((p) => !p.completo);
@@ -361,14 +359,8 @@ function PlanEscuela({
           />
         </CardBody>
       </Card>
+      {plan.puedeEditar && <CronogramaActividades key={`cronograma-${plan.version}`} plan={plan} />}
       {plan.puedeEditar && <EditorTextos key={`textos-${plan.version}`} plan={plan} />}
-      {plan.puedeEditar && (
-        <EditorMeses
-          key={`meses-${plan.version}`}
-          plan={plan}
-          enlaceActividades={enlaceActividades}
-        />
-      )}
       <Card>
         <CardHead title="Vista previa" />
         <CardBody>
@@ -494,7 +486,7 @@ export function PlanAccionPage() {
             }
           />
         ) : (
-          <PlanEscuela plan={plan.data} enlaceActividades={user?.role === 'coordinacion'} />
+          <PlanEscuela plan={plan.data} />
         )
       ) : esTutor ? (
         <MisDatos />

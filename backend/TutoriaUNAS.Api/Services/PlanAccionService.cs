@@ -98,7 +98,7 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         var plantilla = PlantillaPlanAccion.ActividadesInstitucionales(anioPlan);
         var prefijo = anioPlan.ToString(CultureInfo.InvariantCulture) + "-";
         var propias = await db.ActividadesPlan.AsNoTracking()
-            .Where(a => a.EscuelaId == actor.EscuelaId && a.FechaInicio.StartsWith(prefijo))
+            .Where(a => a.EscuelaId == actor.EscuelaId && a.Alcance == "escuela" && a.FechaInicio.StartsWith(prefijo))
             .ToDictionaryAsync(a => ClaveActividad(a.Id), a => a, StringComparer.Ordinal, ct);
         var cambios = new Dictionary<string, int[]>(StringComparer.Ordinal);
         foreach (var (clave, meses) in input.Meses)
@@ -235,18 +235,29 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         var avisos = new List<AvisoPatDto>();
         var semestre = await SemestreActivo(actor.EscuelaId, ct);
         var tieneTutorados = await db.Asignaciones.AnyAsync(a => a.TutorId == actor.Id && a.EscuelaId == actor.EscuelaId && a.SemestreId == semestre && a.Activa, ct);
-        if ((tieneTutorados || actor.CoordinadorEscuela) &&
-            !await db.AportesPlanTutor.AnyAsync(a => a.TutorId == actor.Id && a.Anio == anio, ct))
+        var faltaAporte = (tieneTutorados || actor.CoordinadorEscuela) &&
+            !await db.AportesPlanTutor.AnyAsync(a => a.TutorId == actor.Id && a.Anio == anio, ct);
+        var prefijo = anio.ToString(CultureInfo.InvariantCulture) + "-";
+        var faltanActividades = tieneTutorados && !await db.ActividadesPlan.AnyAsync(a => a.EscuelaId == actor.EscuelaId &&
+            a.Alcance == "tutorados" && a.ResponsableId == actor.Id && a.FechaInicio.StartsWith(prefijo), ct);
+        if (faltaAporte || faltanActividades)
         {
-            var aporte = await Aporte(actor, anio, ct);
-            avisos.Add(new($"pat-aporte-{anio}", anio, $"Plan de Acción Tutorial {anio}: completa tus datos",
-                "Registra tu DNI y horario de atención a tutorados.",
-                "/tutor/plan-accion",
-                [
+            List<PendientePatDto> pendientes = faltaAporte
+                ? [
                     new("dni", "DNI", "", "tutor", false, 0, 1),
                     new("horario", "Horario de atención", "", "tutor", false, 0, 1),
                     new("lugar", "Lugar de atención", "", "tutor", false, 0, 1),
-                ], aporte));
+                ]
+                : [];
+            if (tieneTutorados)
+                pendientes.Add(new("actividades", "Actividades con tus tutorados",
+                    faltanActividades ? $"Aún no programas actividades con tus tutorados para {anio}." : "Ya programaste actividades con tus tutorados.",
+                    "tutor", !faltanActividades, faltanActividades ? 0 : 1, 1));
+            avisos.Add(new($"pat-aporte-{anio}", anio,
+                faltaAporte ? $"Plan de Acción Tutorial {anio}: completa tus datos" : $"Plan de Acción Tutorial {anio}: programa tus actividades",
+                faltaAporte ? "Registra tu DNI, tu horario de atención y las actividades con tus tutorados." : "Programa las actividades con tus tutorados.",
+                "/tutor/plan-accion", [.. pendientes], faltaAporte ? await Aporte(actor, anio, ct) : null,
+                tieneTutorados ? "tutorados" : null));
         }
         if (actor.CoordinadorEscuela)
         {
@@ -255,7 +266,7 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
             if (propios.Any(p => !p.Completo))
                 avisos.Add(new($"pat-plan-{actor.EscuelaId}-{anio}", anio, $"Plan de Acción Tutorial {anio} pendiente",
                     plan.Unidad,
-                    "/tutor/plan-accion", propios, null));
+                    "/tutor/plan-accion", propios, null, "escuela"));
         }
         return [.. avisos];
     }
@@ -363,11 +374,15 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
         var actividades = await Actividades(escuela, anio, textos, ct);
         var completos = filasTutores.Count(t => t.Completo);
         var asignados = estudiantes.Count(e => tutorDe.ContainsKey(e.Id));
+        var deEscuela = actividades.Count(a => a.Origen == "escuela");
         PendientePatDto[] pendientes =
         [
             new("textos", "Textos revisados",
                 plan is null ? "La Comisión aún no revisa los textos." : "Textos revisados.", "comision",
                 plan is not null, plan is null ? 0 : 1, 1),
+            new("actividades", "Actividades de la escuela",
+                deEscuela == 0 ? $"La escuela aún no programa actividades propias para {anio}." : deEscuela == 1 ? "1 actividad propia programada." : $"{deEscuela} actividades propias programadas.",
+                "comision", deEscuela > 0, Math.Min(deEscuela, 1), 1),
             new("horarios", "Horario de los tutores",
                 completos == filasTutores.Length ? "Todos los tutores registraron su horario." : filasTutores.Length - completos == 1 ? "1 tutor sin horario de atención." : $"{filasTutores.Length - completos} tutores sin horario de atención.",
                 "tutores", filasTutores.Length > 0 && completos == filasTutores.Length, completos, filasTutores.Length),
@@ -387,17 +402,21 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
             .Select((a, i) => new ActividadPatDto(a.Semestre == 1 ? "I" : "II", a.Actividad, a.Responsable, "",
                 MesesElegidos(textos, $"i{i}", a.Meses, a.Semestre), "institucional", $"i{i}"));
         var prefijo = anio.ToString(CultureInfo.InvariantCulture) + "-";
+        // Entran las de toda la escuela y las de cada tutor con sus tutorados; estas siguen sus fechas (la Comisión no las mueve).
         var propias = await db.ActividadesPlan.AsNoTracking()
-            .Where(a => a.EscuelaId == escuela && a.FechaInicio.StartsWith(prefijo)).OrderBy(a => a.FechaInicio).ToArrayAsync(ct);
+            .Where(a => a.EscuelaId == escuela && a.FechaInicio.StartsWith(prefijo)).OrderBy(a => a.FechaInicio).ThenBy(a => a.Id).ToArrayAsync(ct);
         var responsables = await db.Personas.AsNoTracking().Where(p => propias.Select(a => a.ResponsableId).Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
-        var deEscuela = propias.Select(a =>
+        ActividadPatDto Fila(ActividadPlanEntity a)
         {
             var semestre = PlantillaPlanAccion.SemestreDeMes(Mes(a.FechaInicio) ?? 3);
-            var meses = MesesElegidos(textos, ClaveActividad(a.Id), MesesDeFechas(a.FechaInicio, a.FechaFin, prefijo), semestre);
+            var deFechas = MesesDeFechas(a.FechaInicio, a.FechaFin, prefijo);
+            var deEscuela = a.Alcance == "escuela";
+            var meses = deEscuela ? MesesElegidos(textos, ClaveActividad(a.Id), deFechas, semestre) : deFechas;
             var responsable = responsables.TryGetValue(a.ResponsableId, out var p) ? NombreDocente(p) : "Comisión Permanente de Tutoría";
-            return new ActividadPatDto(semestre == 1 ? "I" : "II", a.Actividad, responsable, a.Meta, meses, "escuela", ClaveActividad(a.Id));
-        });
-        return [.. institucionales, .. deEscuela];
+            return new ActividadPatDto(semestre == 1 ? "I" : "II", a.Actividad, deEscuela ? responsable : $"Docente tutor: {responsable}",
+                a.Meta, meses, deEscuela ? "escuela" : "tutor", ClaveActividad(a.Id));
+        }
+        return [.. institucionales, .. propias.Where(a => a.Alcance == "escuela").Select(Fila), .. propias.Where(a => a.Alcance != "escuela").Select(Fila)];
     }
 
     private static int? Mes(string fecha) =>

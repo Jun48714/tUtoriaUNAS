@@ -110,6 +110,10 @@ public sealed class ActividadPlanEntity
     public string Aprobacion { get; set; } = "";
     public int Avance { get; set; }
     public string Estado { get; set; } = "planificada";
+    /// <summary>"escuela" (entra al Plan de Acción Tutorial) o "tutorados" (del tutor responsable con sus tutorados).</summary>
+    public string Alcance { get; set; } = "escuela";
+    /// <summary>Persona que la programó; cuenta para el límite anual de actividades por tutor y por tutor coordinador.</summary>
+    public string? CreadoPor { get; set; }
     public int Version { get; set; } = 1;
 }
 public sealed class CalendarioDocenteEntity

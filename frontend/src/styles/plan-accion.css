@@ -152,59 +152,246 @@
   justify-self: start;
 }
 
-/* Editor de meses -------------------------------------------------------- */
-.pat-meses {
+/* Cronograma de actividades (cuadros 01 y 02) ----------------------------- */
+.pat-crono {
   display: grid;
-  gap: 16px;
+  gap: 22px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.pat-meses__grupo h3 {
-  margin: 0 0 4px;
-  color: var(--green-800);
-  font-size: 0.85rem;
+.pat-crono__semestre {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 
-.pat-meses__fila {
+.pat-crono__cabecera {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 8px 0;
-  border-top: 1px solid var(--ink-200);
-  font-size: 0.85rem;
+  align-items: baseline;
+  gap: 10px;
 }
 
-.pat-meses__fila > span:first-child {
-  flex: 1 1 280px;
+.pat-crono__cabecera h3 {
+  margin: 0;
+  color: var(--green-800);
+  font-size: 0.95rem;
 }
 
-.pat-meses__origen {
+.pat-crono__cabecera span {
+  color: var(--ink-500);
+  font-size: 0.8rem;
+}
+
+.pat-crono__tabla {
+  overflow-x: auto;
+  border: 1px solid var(--ink-200);
+  border-radius: var(--r-md);
+}
+
+.pat-crono table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.pat-crono th {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ink-200);
+  background: var(--ink-50);
+  color: var(--ink-600);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.pat-crono td {
+  padding: 8px 12px;
+  border-top: 1px solid var(--ink-100);
+  vertical-align: middle;
+}
+
+.pat-crono tbody tr:first-child td {
+  border-top: 0;
+}
+
+.pat-crono tbody tr:hover td {
+  background: var(--ink-50);
+}
+
+.pat-crono th.pat-crono__mes,
+.pat-crono td.pat-crono__mes {
+  width: 46px;
+  padding-inline: 4px;
+  text-align: center;
+}
+
+.pat-crono__accion {
+  width: 52px;
+  text-align: right;
+}
+
+.pat-crono__actividad strong {
+  display: block;
+  color: var(--ink-900);
+  font-weight: 600;
+}
+
+.pat-crono__etiqueta {
   display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: var(--r-full);
   background: var(--ink-100);
   color: var(--ink-600);
   font-size: 0.68rem;
-  font-style: normal;
-  vertical-align: 1px;
+  font-weight: 600;
 }
 
-.pat-meses__checks {
-  display: flex;
-  gap: 12px;
+.pat-crono__etiqueta--propia {
+  background: var(--green-50);
+  color: var(--green-800);
 }
 
-.pat-meses__checks label {
+.pat-crono__responsable {
+  color: var(--ink-600);
+}
+
+.pat-crono__vacio {
+  padding: 18px 12px !important;
+  color: var(--ink-500);
+  text-align: center;
+}
+
+.pat-crono__agregar {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  justify-self: start;
+  padding-inline: 0;
+}
+
+/* Casilla de mes: la X del cuadro del plan. */
+.pat-x {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--ink-200);
+  border-radius: var(--r-sm);
+  background: var(--surface, #fff);
+  color: transparent;
+  font-weight: 800;
   cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.pat-x input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pat-x:hover {
+  border-color: var(--green-500);
+  color: var(--green-300);
+}
+
+.pat-x:has(input:checked) {
+  border-color: var(--green-700);
+  background: var(--green-700);
+  color: #fff;
+}
+
+.pat-x:has(input:focus-visible) {
+  outline: 2px solid var(--green-500);
+  outline-offset: 2px;
+}
+
+.pat-x--fija,
+.pat-x--fija:hover {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
+}
+
+.pat-x--marcada {
+  background: var(--green-50);
+  color: var(--green-800);
+}
+
+/* Formulario de una actividad (panel lateral) ------------------------------ */
+.pat-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Igual que «.field label», para los grupos de botones que no llevan <label>. */
+.pat-form__etiqueta {
+  display: block;
+  color: var(--ink-800);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pat-form__opcional {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.pat-form__meses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pat-form__meses .chip {
+  min-width: 56px;
+  justify-content: center;
+  padding-block: 7px;
+}
+
+.pat-form__opcional {
+  color: var(--ink-500);
+}
+
+.pat-form__informe {
+  border: 1px solid var(--ink-200);
+  border-radius: var(--r-md);
+}
+
+.pat-form__informe summary {
+  padding: 10px 12px;
+  color: var(--ink-700);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pat-form__informe > .stack {
+  padding: 0 12px 12px;
+}
+
+.pat-form__eliminar {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ink-200);
 }
 
 /* Hoja del documento: APA 7 --------------------------------------------------- */
