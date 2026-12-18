@@ -217,6 +217,7 @@ export const navigation: Record<Role, NavigationGroup[]> = {
         { path: 'integraciones', label: 'Datos de otras áreas', icon: Plug },
         { path: 'padron', label: 'Padrón importado', icon: Database },
         { path: 'semestres', label: 'Semestres y fechas', icon: CalendarRange },
+        { path: 'respaldos', label: 'Respaldos y restauración', icon: Database },
         { path: 'auditoria', label: 'Historial de cambios', icon: ScrollText },
       ],
     },
@@ -250,11 +251,11 @@ const navegacionCoordinadorEscuela: NavigationGroup[] = [
   },
 ];
 
-/** El Plan de Acción Tutorial de la escuela lo elabora la Comisión: en coordinación, solo administración institucional. */
-const sinPlanAccion = (grupos: NavigationGroup[]): NavigationGroup[] =>
+/** El Plan de Acción Tutorial de la escuela y los respaldos de BD son solo para administración institucional. */
+const sinSoloAdminInstitucional = (grupos: NavigationGroup[]): NavigationGroup[] =>
   grupos.map((grupo) => ({
     ...grupo,
-    items: grupo.items.filter((item) => item.path !== 'plan-accion'),
+    items: grupo.items.filter((item) => item.path !== 'plan-accion' && item.path !== 'respaldos'),
   }));
 
 export function gruposNavegacion(
@@ -263,7 +264,7 @@ export function gruposNavegacion(
 ): NavigationGroup[] {
   if (!usuario) return [];
   if (usuario.role === 'coordinacion' && !usuario.adminInstitucional)
-    return sinPlanAccion(navigation.coordinacion);
+    return sinSoloAdminInstitucional(navigation.coordinacion);
   return usuario.role === 'tutor' && usuario.coordinadorEscuela
     ? [...navigation.tutor, ...navegacionCoordinadorEscuela]
     : navigation[usuario.role];

@@ -157,6 +157,9 @@ export const CoordSemesters = precargable(() =>
 export const CoordAudit = precargable(() =>
   import('../pages/coordinacion/CoordAudit').then((m) => ({ default: m.CoordAudit })),
 );
+export const CoordBackups = precargable(() =>
+  import('../pages/coordinacion/CoordBackups').then((m) => ({ default: m.CoordBackups })),
+);
 export const CoordPadron = precargable(() =>
   import('../pages/coordinacion/CoordPadron').then((m) => ({ default: m.CoordPadron })),
 );
@@ -220,6 +223,7 @@ const pages: Record<string, Record<string, { preload(): Promise<unknown> }>> = {
     permisos: CoordPermissions,
     integraciones: CoordIntegrations,
     semestres: CoordSemesters,
+    respaldos: CoordBackups,
     auditoria: CoordAudit,
   },
 };

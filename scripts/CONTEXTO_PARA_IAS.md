@@ -1034,3 +1034,30 @@ actividades por tutor y 5 por tutor coordinador; admin sin limitación; al final
 - Verificado: backend (Release) con la prueba ampliada (plan con la del tutor, visibilidad, 3/5, admin sin límite,
   editar sin bloqueo), frontend 354/354, tsc, ESLint y Prettier; en el navegador local DOC-0421 programó una con sus
   tutorados y apareció en su cronograma de escuela y en el documento; luego se eliminó.
+## 36. Pull de `main` y despliegue en el servidor local `cert-qr` (17 de diciembre de 2026)
+
+- Ojo: además de `/opt/tutoria-unas` (secciones 24–33), hay una pila Docker **rootless** en el servidor `cert-qr`
+  (usuario `viceacademico`) que se levanta desde este mismo repositorio (`/home/viceacademico/tutoria/docker-compose.yml`,
+  proyecto `tutoria`, `https://192.168.10.122:8443`, TLS interno de Caddy). Antes de hoy sus imágenes eran del 7/12 (sin PAT).
+- `git pull origin main`: avance rápido `3e03475` → `6cf0370` (PAT, meses editables, ajustes, facultad y art. 33 b, nota de claves).
+- Desplegado a pedido del usuario: respaldo `/home/viceacademico/respaldos-tutoria/2026-12-17-pat/tutoria_unas.dump` e imágenes
+  `tutoria-unas-api|web:rollback-2026-12-17`; `docker compose build api web` y `up -d migrate api web` (no se tocaron `.env`,
+  `deploy/Caddyfile`, `db`, `proxy` ni `backup`).
+- Resultado: migrate salió con 0 y aplicó la 021 (`PlanesAccionTutorial`, `AportesPlanTutor`); API healthy («API precalentada
+  en 6923 ms»), web healthy con `PlanAccionPage`; `/healthz` 200, `/login` 200, `/api/tutoria/estado` y `/api/plan-accion*`
+  sin sesión 401, login falso 401, sin excepciones en el log. No se probó con una sesión real ni se repitieron las pruebas.
+- Rollback: `docker tag tutoria-unas-api:rollback-2026-12-17 tutoria-unas-api:latest` (ídem web) y
+  `docker compose up -d --no-build api web`. La 021 solo crea tablas nuevas.
+
+## 37. Contraseña de demostración en las cuentas de acceso del VPS `cert-qr` (17 de diciembre de 2026, a pedido del usuario)
+
+- Pedido: revisar si existen en este VPS (pila de la sección 36, 44 credenciales) los accesos documentados y fijarles
+  `tutoria2026`. Existen 6 credenciales: `sgt@` (coordinación/admin), `mparedes@` (tutor y coordinación, DOC-0422),
+  `lvela@` (tutor, DOC-0421), `crios@` (tutor, DOC-0423) y `2023010457@` (estudiante). `crios@` y `2023010457@` ya tenían
+  `tutoria2026`; se cambió el hash de las otras 4 (PBKDF2-SHA512, 210 000 iteraciones, formato Identity v3, sal propia) y
+  en las 6 se dejó `Verificada=true`, sin cambio obligatorio, sin temporal, sin bloqueo ni intentos fallidos.
+- **No existe** cuenta para el estudiante de prueba `2023010456` (alias del README): no se creó. Las otras 38 cuentas no se tocaron.
+- Respaldo previo: `/home/viceacademico/respaldos-tutoria/2026-12-17-claves/` (`tutoria_unas.dump`, `hashes-anteriores.csv`,
+  solo para el propietario). Para volver atrás, restaurar los hashes del CSV con un `UPDATE`.
+- Verificado por HTTPS (`/api/auth/login`, 200): los 6 correos y los alias `DOC-0421`, `coordinacion.tutoria` y `2023010457`;
+  `2023010456` responde 401. Sin excepciones en el log. Es una clave pública (README): cambiarla después de la demostración.

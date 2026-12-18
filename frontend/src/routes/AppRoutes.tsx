@@ -52,6 +52,7 @@ import {
   CoordPermissions,
   CoordIntegrations,
   CoordSemesters,
+  CoordBackups,
   CoordAudit,
 } from './portalPages';
 
@@ -79,6 +80,12 @@ const NotFoundPage = lazy(() =>
 function SoloCoordinadorEscuela({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   return user?.coordinadorEscuela ? children : <Navigate to="/no-autorizado" replace />;
+}
+
+/** Los respaldos y restauración del sistema solo los gestiona la administración institucional. */
+function SoloAdminInstitucional({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  return user?.adminInstitucional ? children : <Navigate to="/no-autorizado" replace />;
 }
 function HomeRedirect() {
   const { user } = useAuth();
@@ -203,6 +210,14 @@ export function AppRoutes() {
             <Route path="/coordinacion/permisos" element={<CoordPermissions />} />
             <Route path="/coordinacion/integraciones" element={<CoordIntegrations />} />
             <Route path="/coordinacion/semestres" element={<CoordSemesters />} />
+            <Route
+              path="/coordinacion/respaldos"
+              element={
+                <SoloAdminInstitucional>
+                  <CoordBackups />
+                </SoloAdminInstitucional>
+              }
+            />
             <Route path="/coordinacion/auditoria" element={<CoordAudit />} />
             <Route path="/coordinacion/perfil" element={<ProfilePage />} />
             <Route path="/coordinacion/preferencias" element={<PreferencesPage />} />

@@ -18,10 +18,11 @@ describe('Plan de acción tutorial en el menú', () => {
     expect(items).toContain('plan');
   });
 
-  it('no altera el menú original de coordinación', () => {
-    const original = rutas(gruposNavegacion({ role: 'coordinacion', adminInstitucional: true }));
+  it('solo la administración institucional ve respaldos y Plan de acción en coordinación', () => {
+    const admin = rutas(gruposNavegacion({ role: 'coordinacion', adminInstitucional: true }));
+    expect(admin).toContain('respaldos');
     expect(rutas(gruposNavegacion({ role: 'coordinacion' }))).toEqual(
-      original.filter((ruta) => ruta !== 'plan-accion'),
+      admin.filter((ruta) => ruta !== 'plan-accion' && ruta !== 'respaldos'),
     );
   });
 });
