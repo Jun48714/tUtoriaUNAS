@@ -106,7 +106,7 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     ports:
-      - "${HTTPS_PORT:-443}:${HTTPS_PORT:-443}"
+      - "127.0.0.1:${HTTPS_PORT:-443}:${HTTPS_PORT:-443}"
     environment:
       TUTORIA_DOMAIN: "${TUTORIA_DOMAIN:?Define TUTORIA_DOMAIN en .env}"
       TUTORIA_TLS: "${TUTORIA_TLS:-internal}"

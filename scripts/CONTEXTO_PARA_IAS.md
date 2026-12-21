@@ -1,6 +1,6 @@
 # Contexto compartido — Tutoría UNAS
 
-Actualizado: **18 de diciembre de 2026** (sección 37). Este archivo conserva el traspaso de trabajo
+Actualizado: **18 de diciembre de 2026** (sección 40). Este archivo conserva el traspaso de trabajo
 solicitado por el usuario para Claude, Codex y otras IA. Las cifras son una fotografía
 de esa fecha; una sesión posterior debe verificar los cambios antes de repetirlas como actuales.
 
@@ -1035,8 +1035,35 @@ actividades por tutor y 5 por tutor coordinador; admin sin limitación; al final
   editar sin bloqueo), frontend 354/354, tsc, ESLint y Prettier; en el navegador local DOC-0421 programó una con sus
   tutorados y apareció en su cronograma de escuela y en el documento; luego se eliminó.
 
+## 37. Pull de `main` y despliegue en el servidor local `cert-qr` (17 de diciembre de 2026)
 
-## 37. Respaldos automáticos del SGT hacia Google Drive — 18-12-2026 (IMPLEMENTADO Y VERIFICADO EN PRODUCCIÓN)
+- Ojo: además de `/opt/tutoria-unas` (secciones 24–33), hay una pila Docker **rootless** en el servidor `cert-qr`
+  (usuario `viceacademico`) que se levanta desde este mismo repositorio (`/home/viceacademico/tutoria/docker-compose.yml`,
+  proyecto `tutoria`, `https://192.168.10.122:8443`, TLS interno de Caddy). Antes de hoy sus imágenes eran del 7/12 (sin PAT).
+- `git pull origin main`: avance rápido `3e03475` → `6cf0370` (PAT, meses editables, ajustes, facultad y art. 33 b, nota de claves).
+- Desplegado a pedido del usuario: respaldo `/home/viceacademico/respaldos-tutoria/2026-12-17-pat/tutoria_unas.dump` e imágenes
+  `tutoria-unas-api|web:rollback-2026-12-17`; `docker compose build api web` y `up -d migrate api web` (no se tocaron `.env`,
+  `deploy/Caddyfile`, `db`, `proxy` ni `backup`).
+- Resultado: migrate salió con 0 y aplicó la 021 (`PlanesAccionTutorial`, `AportesPlanTutor`); API healthy («API precalentada
+  en 6923 ms»), web healthy con `PlanAccionPage`; `/healthz` 200, `/login` 200, `/api/tutoria/estado` y `/api/plan-accion*`
+  sin sesión 401, login falso 401, sin excepciones en el log. No se probó con una sesión real ni se repitieron las pruebas.
+- Rollback: `docker tag tutoria-unas-api:rollback-2026-12-17 tutoria-unas-api:latest` (ídem web) y
+  `docker compose up -d --no-build api web`. La 021 solo crea tablas nuevas.
+
+## 38. Contraseña de demostración en las cuentas de acceso del VPS `cert-qr` (17 de diciembre de 2026, a pedido del usuario)
+
+- Pedido: revisar si existen en este VPS (pila de la sección 37, 44 credenciales) los accesos documentados y fijarles
+  `tutoria2026`. Existen 6 credenciales: `sgt@` (coordinación/admin), `mparedes@` (tutor y coordinación, DOC-0422),
+  `lvela@` (tutor, DOC-0421), `crios@` (tutor, DOC-0423) y `2023010457@` (estudiante). `crios@` y `2023010457@` ya tenían
+  `tutoria2026`; se cambió el hash de las otras 4 (PBKDF2-SHA512, 210 000 iteraciones, formato Identity v3, sal propia) y
+  en las 6 se dejó `Verificada=true`, sin cambio obligatorio, sin temporal, sin bloqueo ni intentos fallidos.
+- **No existe** cuenta para el estudiante de prueba `2023010456` (alias del README): no se creó. Las otras 38 cuentas no se tocaron.
+- Respaldo previo: `/home/viceacademico/respaldos-tutoria/2026-12-17-claves/` (`tutoria_unas.dump`, `hashes-anteriores.csv`,
+  solo para el propietario). Para volver atrás, restaurar los hashes del CSV con un `UPDATE`.
+- Verificado por HTTPS (`/api/auth/login`, 200): los 6 correos y los alias `DOC-0421`, `coordinacion.tutoria` y `2023010457`;
+  `2023010456` responde 401. Sin excepciones en el log. Es una clave pública (README): cambiarla después de la demostración.
+
+## 39. Respaldos automáticos del SGT hacia Google Drive — 18-12-2026 (IMPLEMENTADO Y VERIFICADO EN PRODUCCIÓN)
 
 > **Estado: ACTIVO Y VERIFICADO en `cert-qr` (`192.168.10.122`).** Primer respaldo real OK (`c94d7497` local / `dc618972` en Drive), `check --read-data` completo OK, `tutoria-restore-test` desde Drive OK (`RTO 91,23 s`, `37` tablas / `62 079` filas exactas, API `/health/ready` 200 `Healthy`), `e2e-gdrive.sh` en `testing/` OK, `run-tests.sh` 10/10 + `shellcheck` en verde, timers `systemd --user` habilitados (18:00 America/Lima), y proyección a 36 meses en `deploy/backups/docs/storage-projection.md`.
 > **Pendiente por dependencia externa:** habilitar Google Apps Script API en `https://script.google.com/home/usersettings` (o pegar manualmente `deploy/backups/monitor/Code.gs` y `appsscript.json` en `script.google.com` con `drive.tutoria@unas.edu.pe`, ejecutar `setup()` y `testAlert()`), guardar la frase de custodia fuera del PC, y que TI otorgue permiso GCP en `tutoria-backups` (`psychic-heading-518113-t9`) + ajuste opcional de cuota a 30 GB. **Sin commit ni push a GitHub.**
@@ -1061,7 +1088,7 @@ actividades por tutor y 5 por tutor coordinador; admin sin limitación; al final
   - A 36 meses (14d/8w/12m + papelera 30d + 30 % margen): `~0,15 GiB` (2 %/mes), `~0,44 GiB` (5 %/mes; cota sin dedupe `2,72 GiB`), `~2,34 GiB` (10 %/mes; cota sin dedupe `14,52 GiB`). Recomendación a TI: **30 GB** en `drive.tutoria@unas.edu.pe`.
 - **Apps Script (`clasp`):** autenticado como `drive.tutoria@unas.edu.pe`, pero `clasp create` informó que falta habilitar la API en `https://script.google.com/home/usersettings`. Despliegue manual/final documentado en `deploy/backups/monitor/README.md`.
 
-## 38. Panel administrativo de respaldos y restauración de BD (`/coordinacion/respaldos`) — 18-12-2026 (DESPLEGADO Y VERIFICADO)
+## 40. Panel administrativo de respaldos y restauración de BD (`/coordinacion/respaldos`) — 18-12-2026 (DESPLEGADO Y VERIFICADO)
 
 > **Estado: ACTIVO Y VERIFICADO EN `cert-qr` (`https://tutoria.unas.edu.pe`).** Solo accesible para `coordinacion` con `adminInstitucional = true`. **Sin commit ni push a GitHub.**
 
@@ -1075,5 +1102,3 @@ actividades por tutor y 5 por tutor coordinador; admin sin limitación; al final
   - Backend: `RespaldosTests` **6/6 PASS**; suite completa `TutoriaUNAS.Api.Tests` **122 PASS, 0 FAIL, 75 SKIP** (`PostgresFact`).
   - Frontend: `pnpm run build` ✓, `pnpm run lint` (`--max-warnings 0`) ✓, `pnpm run test` **66/66 archivos, 358/358 pruebas PASS** (incluye `CoordBackups.test.tsx` 4/4 y `navegacion.test.ts` 3/3), `pnpm run format:check` ✓.
   - Producción (`tutoria-vm`): `install.sh --no-download` ✓ (`tutoria-backup-panel.path` `active (waiting)`), `docker compose up -d --build api web` ✓ (conservando `127.0.0.1:8443:8443` y `backup` original), `docker compose ps` todos sanos, `/health` `Healthy`, `/api/respaldos/estado` sin token → `401`, y prueba IPC no destructiva desde dentro de `tutoria-api-1` (`smoke-ipc-03`, `action: "refresh"`): transición observada `running -> succeeded` en `10 s`. **No se ejecutó restauración real sobre la BD productiva.**
-
-

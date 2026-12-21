@@ -10,7 +10,7 @@
 	default_sni {$TUTORIA_DOMAIN}
 }
 
-https://{$TUTORIA_DOMAIN}:{$HTTPS_PORT:443}, https://tutoria.unas.edu.pe:{$HTTPS_PORT:443} {
+https://{$TUTORIA_DOMAIN}:{$HTTPS_PORT:443} {
 	tls {$TUTORIA_TLS:internal}
 	encode zstd gzip
 
