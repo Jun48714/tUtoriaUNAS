@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Docker falso para las pruebas sintéticas de deploy/backups/tests.
+# No invoca Docker real ni toca contenedores/volúmenes/red. Emula las llamadas que hace
+# tutoria-backup: compose exec (pg_dump, pg_dumpall, psql, pg_restore --list) y
+# docker run ... tar (volúmenes), escribiendo en el bind mount /out.
+#
+# Variables:
+#   TB_TEST_FIXTURES        directorio de fixtures (obligatorio)
+#   TB_TEST_DOCKER_LOG      archivo donde registrar cada llamada (opcional)
+#   TB_TEST_DOCKER_SLEEP_ON si los args contienen este texto, duerme (p.ej. pg_dump)
+#   TB_TEST_DOCKER_SLEEP_SECONDS  segundos de sueño (por defecto 30)
+#   TB_TEST_DOCKER_MARKER   archivo que se crea al empezar el sueño
+#   TB_TEST_DOCKER_PIDFILE  archivo donde se escribe el PID del stub en modo sueño
+#   TB_TEST_DOCKER_FAIL_ON  si los args contienen este texto, falla con rc 1
+set -u
+fixtures=${TB_TEST_FIXTURES:?TB_TEST_FIXTURES no definido}
+log=${TB_TEST_DOCKER_LOG:-/dev/null}
+printf 'docker %s\n' "$*" >> "$log" 2>/dev/null || true
+args="$*"
+
+if [[ -n ${TB_TEST_DOCKER_SLEEP_ON:-} && $args == *"$TB_TEST_DOCKER_SLEEP_ON"* ]]; then
+  if [[ -n ${TB_TEST_DOCKER_PIDFILE:-} ]]; then printf '%s\n' "$$" > "$TB_TEST_DOCKER_PIDFILE"; fi
+  if [[ -n ${TB_TEST_DOCKER_MARKER:-} ]]; then : > "$TB_TEST_DOCKER_MARKER"; fi
+  sp=""
+  trap 'if [[ -n $sp ]]; then kill -TERM "$sp" 2>/dev/null || true; fi; exit 143' TERM INT
+  sleep "${TB_TEST_DOCKER_SLEEP_SECONDS:-30}" &
+  sp=$!
+  wait "$sp" 2>/dev/null || true
+  exit 143
+fi
+if [[ -n ${TB_TEST_DOCKER_FAIL_ON:-} && $args == *"$TB_TEST_DOCKER_FAIL_ON"* ]]; then
+  printf 'docker(fake): fallo simulado (%s)\n' "$TB_TEST_DOCKER_FAIL_ON" >&2
+  exit 1
+fi
+
+case $args in
+  *pg_dumpall*)
+    cat -- "$fixtures/globals.sql"
+    ;;
+  *pg_dump*)
+    cat -- "$fixtures/database.dump"
+    ;;
+  *pg_restore*--list*)
+    cat >/dev/null
+    printf ';\n; Archive created at 2026-12-18 00:00:00 UTC (fixture sintética)\n1; 0 0 TABLE public ejemplo postgres\n'
+    ;;
+  *psql*)
+    cat >/dev/null
+    cat -- "$fixtures/counts.json"
+    ;;
+  *" tar "*)
+    # Emula: docker run ... -v "$outdir:/out" image tar -C /src -czf "/out/<name>" .
+    host_out=""
+    dest=""
+    for a in "$@"; do
+      case $a in
+        *:/out) host_out=${a%:/out} ;;
+        /out/*) dest=${a#/out/} ;;
+      esac
+    done
+    if [[ -z $host_out || -z $dest ]]; then
+      printf 'docker(fake): invocación tar no reconocida: %s\n' "$args" >&2
+      exit 1
+    fi
+    mkdir -p -- "$host_out"
+    case $dest in
+      keys.tar.gz) cp -- "$fixtures/volumes/keys.tar.gz" "$host_out/$dest" ;;
+      caddy_data.tar.gz) cp -- "$fixtures/volumes/caddy_data.tar.gz" "$host_out/$dest" ;;
+      *) cp -- "$fixtures/volumes.tar.gz" "$host_out/$dest" ;;
+    esac
+    ;;
+  *compose*|*info*|*version*)
+    printf 'docker(fake): ok\n'
+    ;;
+  *)
+    printf 'docker(fake): llamada no simulada: %s\n' "$args" >&2
+    exit 1
+    ;;
+esac

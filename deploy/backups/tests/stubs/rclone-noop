@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# rclone falso para pruebas que no deben usar rclone: si se invoca, falla ruidosamente.
+set -u
+printf 'rclone(noop): invocación inesperada en una prueba sin rclone: %s\n' "$*" >&2
+exit 1

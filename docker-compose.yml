@@ -42,6 +42,7 @@ x-api: &api
     SmtpCuentas__Remitente: "${SMTP_REMITENTE:-}"
     SmtpCuentas__Nombre: "Tutoría UNAS"
     SmtpCuentas__Password: "${SMTP_PASSWORD:-}"
+    Respaldos__PanelDir: "/backup-panel"
   volumes:
     - keys:/keys
   logging: *logging
@@ -83,6 +84,9 @@ services:
   api:
     <<: *api
     restart: unless-stopped
+    volumes:
+      - keys:/keys
+      - "${BACKUP_PANEL_DIR:-./backups/panel}:/backup-panel"
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }

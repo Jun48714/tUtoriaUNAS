@@ -48,3 +48,11 @@ backend/TestResults/
 .calendar-respaldo.*/
 .monitoreo-respaldo.*/
 *.tar.gz
+
+# --- Infraestructura de respaldos externos (versionada en el repositorio) ---
+!deploy/backups/
+!deploy/backups/**
+!deploy/backups/bin/
+!deploy/backups/bin/**
+!deploy/backups/tests/fixtures/*.tar.gz
+!deploy/backups/tests/fixtures/volumes/*.tar.gz

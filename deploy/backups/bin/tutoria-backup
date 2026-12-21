@@ -1,0 +1,1728 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC1091,SC2153,SC2317
+# tutoria-backup — respaldo diario, copia remota (restic + rclone), retención y estado.
+#
+# Subcomandos: run [--time RFC3339] | sync | prune [--dry-run] | check [--read-data|--quick] | status [--json]
+# Códigos de salida: 0 OK; 2 config; 3 lock ocupado; 4 disco; 5 dump/staging;
+# 6 backup local; 7 copia/subida remota/status; 8 auth OAuth; 9 integridad/check; 10 retención.
+# La configuración se lee sin source/eval mediante lib.sh (lista blanca de claves).
+
+set -Eeuo pipefail
+umask 077
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+
+readonly TB_PROG="tutoria-backup"
+readonly TB_COUNTS_SQL="$SCRIPT_DIR/counts.sql"
+
+usage() {
+  cat <<'EOF'
+tutoria-backup — respaldos cifrados de Tutoría UNAS (restic + rclone)
+
+Uso:
+  tutoria-backup run [--time RFC3339]
+      Ciclo completo: dump + archivos + manifiesto -> restic local -> copia remota ->
+      check -> retención -> status.json (y subida a REMOTE_REPORTS/status.json).
+  tutoria-backup sync
+      Reintenta la copia remota pendiente (PENDING_FILE) y publica status.json.
+      Si no hay pending, termina con 0 sin hacer nada.
+  tutoria-backup prune [--dry-run]
+      Retención local (diaria) y remota (diaria/semanal/mensual) con restic forget --prune.
+      Con --dry-run solo muestra lo que haría. Sin --dry-run exige que no haya pending y
+      que los checks (--read-data) pasen antes de borrar.
+  tutoria-backup check [--read-data|--quick]
+      Comprueba integridad de los repos local y remoto. Por defecto --read-data (completo).
+  tutoria-backup status [--json]
+      Muestra el último status.json y el estado de PENDING_FILE. Sale 0 aunque el último
+      resultado sea FAIL. --json imprime JSON para máquinas.
+  tutoria-backup --help | --version
+
+La configuración se lee de TUTORIA_BACKUP_CONFIG o de
+  ~/.config/tutoria-backup/backup.env
+(ver config/backup.env.example). Los logs son JSON por línea en stderr y en LOG_FILE.
+EOF
+}
+
+tb_usage_error() {
+  printf '%s: %s\n' "$TB_PROG" "$*" >&2
+  printf 'Use: %s --help\n' "$TB_PROG" >&2
+  exit "$TB_EXIT_CONFIG"
+}
+
+# ---------------------------------------------------------------------------
+# Estado global del intento
+# ---------------------------------------------------------------------------
+
+TB_ACTIVE=0
+TB_FINALIZED=0
+TB_WORK=""
+TB_STAGING=""
+TB_PAYLOAD_DIR=""
+TB_LOCK_FD=""
+TB_STATUS_TMP=""
+TB_SIGNALED=""
+TB_PHASE=""
+TB_MODE=""
+TB_RUN_ID=""
+TB_STARTED_AT=""
+TB_STARTED_EPOCH=0
+TB_FINISHED_AT=""
+TB_FINISHED_EPOCH=0
+TB_RUN_DURATION=0
+
+TB_PREV_STATUS_JSON=""
+TB_PREV_LAST_SUCCESS_AT=""
+TB_PREV_SNAPSHOT_ID=""
+TB_PREV_SNAPSHOT_TIME=""
+TB_PREV_REMOTE_REACHABLE="false"
+
+TB_LAST_SUCCESS_AT=""
+TB_SNAPSHOT_ID=""
+TB_SNAPSHOT_TIME=""
+TB_NEW_SNAPSHOT_ID=""
+TB_NEW_SNAPSHOT_TIME=""
+TB_PENDING_SNAPSHOT_ID=""
+TB_PENDING_SNAPSHOT_TIME=""
+TB_PENDING_RUN_ID=""
+TB_RESTIC_TIME_OPT=""
+
+TB_DB_BYTES=0
+TB_DUMP_BYTES=0
+TB_SOURCE_BYTES=0
+TB_KEYS_BYTES=0
+TB_CADDY_BYTES=0
+TB_MANIFEST_BYTES=0
+TB_DATA_ADDED=0
+TB_DB_NAME=""
+TB_DB_SERVER_VERSION=""
+TB_COUNTS_JSON='{"tables":null,"rows":null,"foreign_keys":null,"indexes":null,"views":null,"functions":null,"triggers":null,"sequences":null}'
+TB_MANIFEST_SHA=""
+TB_VAL_PG_RESTORE="false"
+TB_VAL_ARCHIVES="false"
+TB_VAL_CHECK_LOCAL="false"
+TB_VAL_CHECK_REMOTE="false"
+
+TB_DISK_FREE_MB="null"
+TB_DISK_REQUIRED_MB="null"
+
+TB_QUOTA_USED_BYTES="null"
+TB_QUOTA_LIMIT_BYTES="null"
+TB_QUOTA_PERCENT="null"
+TB_QUOTA_CHECKED_AT=""
+TB_QUOTA_UPDATED_JSON=""
+
+TB_REMOTE_REACHABLE="false"
+TB_RETRIES=0
+TB_ERROR_CODE=""
+TB_ERROR_PHASE=""
+TB_ERROR_MESSAGE=""
+TB_LAST_UPLOAD_ERR=""
+TB_LAST_REMOTE_ERR=""
+TB_LAST_RETENTION_ERR=""
+TB_RESTIC_ARGS=()
+
+# ---------------------------------------------------------------------------
+# Trampas, limpieza y utilidades de estado
+# ---------------------------------------------------------------------------
+
+tb_install_traps() {
+  exec 4>&2
+  trap 'tb_on_exit' EXIT
+  trap 'tb_on_signal INT 130' INT
+  trap 'tb_on_signal TERM 143' TERM
+  trap 'tb_on_signal HUP 129' HUP
+}
+
+tb_cleanup() {
+  if [[ -n ${TB_STAGING:-} && -d $TB_STAGING ]]; then
+    rm -rf -- "$TB_STAGING" 2>/dev/null || true
+  fi
+  if [[ -n ${TB_WORK:-} && -d $TB_WORK ]]; then
+    rm -rf -- "$TB_WORK" 2>/dev/null || true
+  fi
+  if [[ -n ${TB_STATUS_TMP:-} && -e $TB_STATUS_TMP ]]; then
+    rm -f -- "$TB_STATUS_TMP" 2>/dev/null || true
+  fi
+  return 0
+}
+
+tb_code_for_phase() {
+  case ${1:-} in
+    disk) printf '4' ;;
+    dump|counts|volumes|source|env|manifest|staging|payload) printf '5' ;;
+    validate|validation|check|check_local|check_remote) printf '9' ;;
+    backup_local|backup) printf '6' ;;
+    copy|upload|status|status_upload|quota) printf '7' ;;
+    retention|retention_local|retention_remote|prune) printf '10' ;;
+    *) printf '1' ;;
+  esac
+}
+
+tb_on_signal() {
+  local sig=$1 code=$2
+  TB_SIGNALED=$sig
+  exit "$code"
+}
+
+# Red de seguridad para errores no previstos: deja STATUS_FILE (FAIL) y limpia.
+tb_on_exit() {
+  local rc=$?
+  trap - EXIT INT TERM HUP
+  if (( TB_ACTIVE == 1 && TB_FINALIZED == 0 )); then
+    local code msg phase
+    phase=${TB_PHASE:-desconocida}
+    if [[ -n ${TB_SIGNALED:-} ]]; then
+      exec 2>&4
+      code=$rc
+      msg="interrumpido por señal $TB_SIGNALED"
+      tb_log warn signal "$(jq -cn --arg signal "$TB_SIGNALED" '{signal:$signal}')" "" || true
+    else
+      code=$(tb_code_for_phase "$phase")
+      if (( code == 0 )); then code=1; fi
+      msg="fallo inesperado en fase $phase (código $rc)"
+    fi
+    if (( code == 0 )); then code=1; fi
+    TB_FINALIZED=1
+    TB_ERROR_CODE=$code
+    TB_ERROR_PHASE=$phase
+    TB_ERROR_MESSAGE=$msg
+    TB_LAST_SUCCESS_AT=$TB_PREV_LAST_SUCCESS_AT
+    TB_SNAPSHOT_ID=$TB_PREV_SNAPSHOT_ID
+    TB_SNAPSHOT_TIME=$TB_PREV_SNAPSHOT_TIME
+    tb_log error phase_failed "$(jq -cn --argjson code "$code" --arg phase "$phase" --arg message "$msg" '{error:{code:$code,message:$message}}')" fail || true
+    tb_write_status FAIL "$code" 2>/dev/null || true
+    tb_try_upload_status 2>/dev/null || true
+    rc=$code
+  fi
+  tb_cleanup
+  exit "$rc"
+}
+
+tb_make_run_id() {
+  printf '%s-%s-%s' "$1" "$(date -u +%Y%m%dT%H%M%SZ)" "$$"
+}
+
+tb_load_previous_status() {
+  TB_PREV_STATUS_JSON=""
+  TB_PREV_LAST_SUCCESS_AT=""
+  TB_PREV_SNAPSHOT_ID=""
+  TB_PREV_SNAPSHOT_TIME=""
+  TB_PREV_REMOTE_REACHABLE="false"
+  if [[ -f $STATUS_FILE ]]; then
+    local raw=""
+    if raw=$(jq -c 'select(type == "object" and has("sizes") and has("counts") and has("validation"))' "$STATUS_FILE" 2>/dev/null) && [[ -n $raw ]]; then
+      TB_PREV_STATUS_JSON=$raw
+      TB_PREV_LAST_SUCCESS_AT=$(printf '%s' "$raw" | jq -r 'if (.last_success_at | type) == "string" then .last_success_at else "" end' 2>/dev/null || true)
+      TB_PREV_SNAPSHOT_ID=$(printf '%s' "$raw" | jq -r 'if (.snapshot_id | type) == "string" then .snapshot_id else "" end' 2>/dev/null || true)
+      TB_PREV_SNAPSHOT_TIME=$(printf '%s' "$raw" | jq -r 'if (.snapshot_time | type) == "string" then .snapshot_time else "" end' 2>/dev/null || true)
+      TB_PREV_REMOTE_REACHABLE=$(printf '%s' "$raw" | jq -r 'if .remote.reachable == true then "true" else "false" end' 2>/dev/null || true)
+    fi
+  fi
+  return 0
+}
+
+tb_reset_attempt_state() {
+  TB_NEW_SNAPSHOT_ID=""
+  TB_NEW_SNAPSHOT_TIME=""
+  TB_PENDING_SNAPSHOT_ID=""
+  TB_PENDING_SNAPSHOT_TIME=""
+  TB_PENDING_RUN_ID=""
+  TB_DB_BYTES=0
+  TB_DUMP_BYTES=0
+  TB_SOURCE_BYTES=0
+  TB_KEYS_BYTES=0
+  TB_CADDY_BYTES=0
+  TB_MANIFEST_BYTES=0
+  TB_DATA_ADDED=0
+  TB_DB_NAME=""
+  TB_DB_SERVER_VERSION=""
+  TB_COUNTS_JSON='{"tables":null,"rows":null,"foreign_keys":null,"indexes":null,"views":null,"functions":null,"triggers":null,"sequences":null}'
+  TB_MANIFEST_SHA=""
+  TB_VAL_PG_RESTORE="false"
+  TB_VAL_ARCHIVES="false"
+  TB_VAL_CHECK_LOCAL="false"
+  TB_VAL_CHECK_REMOTE="false"
+  TB_DISK_FREE_MB="null"
+  TB_DISK_REQUIRED_MB="null"
+  TB_QUOTA_USED_BYTES="null"
+  TB_QUOTA_LIMIT_BYTES="null"
+  TB_QUOTA_PERCENT="null"
+  TB_QUOTA_CHECKED_AT=""
+  TB_QUOTA_UPDATED_JSON=""
+  TB_REMOTE_REACHABLE=$TB_PREV_REMOTE_REACHABLE
+  TB_RETRIES=0
+  TB_ERROR_CODE=""
+  TB_ERROR_PHASE=""
+  TB_ERROR_MESSAGE=""
+  TB_LAST_UPLOAD_ERR=""
+  TB_LAST_REMOTE_ERR=""
+  TB_LAST_RETENTION_ERR=""
+  TB_LAST_SUCCESS_AT=$TB_PREV_LAST_SUCCESS_AT
+  TB_SNAPSHOT_ID=$TB_PREV_SNAPSHOT_ID
+  TB_SNAPSHOT_TIME=$TB_PREV_SNAPSHOT_TIME
+}
+
+tb_start_attempt() {
+  local mode=$1 prefix=$2
+  TB_MODE=$mode
+  TB_RUN_ID=$(tb_make_run_id "$prefix")
+  TB_STARTED_EPOCH=$(date +%s)
+  TB_STARTED_AT=$(tb_iso_utc)
+  TB_FINISHED_AT=""
+  TB_FINISHED_EPOCH=0
+  TB_RUN_DURATION=0
+  tb_load_previous_status
+  tb_reset_attempt_state
+  tb_log_init
+  tb_set_phase init
+  tb_log info "${mode}_start" "$(jq -cn --arg mode "$mode" --arg config "$TB_CONFIG_FILE" '{mode:$mode,config_file:$config}')" ""
+}
+
+tb_start_nonstatus_context() {
+  local mode=$1
+  TB_MODE=$mode
+  TB_RUN_ID=$(tb_make_run_id "$mode")
+  TB_STARTED_EPOCH=$(date +%s)
+  TB_STARTED_AT=$(tb_iso_utc)
+  TB_FINISHED_AT=""
+  TB_FINISHED_EPOCH=0
+  TB_RUN_DURATION=0
+  tb_log_init
+  tb_set_phase init
+  tb_log info "${mode}_start" "$(jq -cn --arg mode "$mode" --arg config "$TB_CONFIG_FILE" '{mode:$mode,config_file:$config}')" ""
+}
+
+# ---------------------------------------------------------------------------
+# Bloqueo, preflight y entorno
+# ---------------------------------------------------------------------------
+
+tb_acquire_lock() {
+  local lockdir
+  lockdir=$(dirname -- "$LOCK_FILE")
+  if ! mkdir -p -- "$STATE_DIR" "$STATE_DIR/tmp" "$lockdir" 2>/dev/null; then
+    printf '%s: no se pudo crear STATE_DIR/LOCK_FILE: %s\n' "$TB_PROG" "$LOCK_FILE" >&2
+    exit "$TB_EXIT_CONFIG"
+  fi
+  chmod 700 -- "$STATE_DIR" "$STATE_DIR/tmp" 2>/dev/null || true
+
+  if ! touch -- "$LOCK_FILE" 2>/dev/null; then
+    printf '%s: no se pudo crear LOCK_FILE: %s\n' "$TB_PROG" "$LOCK_FILE" >&2
+    exit "$TB_EXIT_CONFIG"
+  fi
+  exec {TB_LOCK_FD}>>"$LOCK_FILE"
+  if ! flock -n "$TB_LOCK_FD"; then
+    tb_log warn lock_busy "$(jq -cn --arg file "$LOCK_FILE" '{lock_file:$file}')" fail
+    exit "$TB_EXIT_LOCK"
+  fi
+
+  TB_WORK=$(mktemp -d "$STATE_DIR/tmp/work.XXXXXX")
+  chmod 700 -- "$TB_WORK" 2>/dev/null || true
+}
+
+tb_preflight_restic() {
+  tb_require_bin RESTIC_BIN
+  tb_require_file RESTIC_PASSWORD_FILE
+  if [[ ! -s $RESTIC_PASSWORD_FILE ]]; then
+    tb_config_error "RESTIC_PASSWORD_FILE está vacío: $RESTIC_PASSWORD_FILE"
+  fi
+  if [[ -z ${LOCAL_REPO:-} ]]; then
+    tb_config_error "LOCAL_REPO no puede estar vacío"
+  fi
+  if [[ -z ${REMOTE_REPO:-} ]]; then
+    tb_config_error "REMOTE_REPO no puede estar vacío"
+  fi
+  if [[ $REMOTE_REPO == rclone:* ]]; then
+    tb_require_bin RCLONE_BIN
+  fi
+}
+
+tb_preflight_upload() {
+  if [[ -z ${REMOTE_REPORTS:-} ]]; then
+    return 0
+  fi
+  tb_require_bin RCLONE_BIN
+}
+
+tb_preflight_run() {
+  tb_preflight_restic
+  tb_preflight_upload
+  tb_require_bin DOCKER_BIN
+  tb_require_dir PROJECT_DIR
+  tb_require_file COMPOSE_FILE
+  tb_require_file ENV_FILE
+  if [[ ! -r $TB_COUNTS_SQL ]]; then
+    tb_config_error "no se encontró counts.sql junto al ejecutable: $TB_COUNTS_SQL"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Estado (status.json) y pending.json
+# ---------------------------------------------------------------------------
+
+tb_write_pending() {
+  local sid=$1 stime=$2 rid=$3 tmp
+  if [[ -z $sid ]]; then
+    return 1
+  fi
+  if [[ -z $stime ]]; then
+    stime=$(tb_iso_utc)
+  fi
+  mkdir -p -- "$(dirname -- "$PENDING_FILE")" 2>/dev/null || true
+  tmp="$PENDING_FILE.tmp.$$"
+  if ! jq -cn --arg run_id "$rid" --arg snapshot_id "$sid" --arg timestamp "$stime" \
+      '{run_id:$run_id,snapshot_id:$snapshot_id,timestamp:$timestamp}' > "$tmp" 2>/dev/null; then
+    rm -f -- "$tmp" 2>/dev/null || true
+    return 1
+  fi
+  chmod 600 -- "$tmp" 2>/dev/null || true
+  if ! mv -f -- "$tmp" "$PENDING_FILE"; then
+    rm -f -- "$tmp" 2>/dev/null || true
+    return 1
+  fi
+  return 0
+}
+
+tb_read_pending() {
+  TB_PENDING_SNAPSHOT_ID=""
+  TB_PENDING_SNAPSHOT_TIME=""
+  TB_PENDING_RUN_ID=""
+  local raw=""
+  if ! raw=$(jq -c 'select(type == "object")' "$PENDING_FILE" 2>/dev/null) || [[ -z $raw ]]; then
+    return 1
+  fi
+  TB_PENDING_SNAPSHOT_ID=$(printf '%s' "$raw" | jq -r 'if (.snapshot_id | type) == "string" then .snapshot_id else "" end' 2>/dev/null || true)
+  TB_PENDING_SNAPSHOT_TIME=$(printf '%s' "$raw" | jq -r 'if (.timestamp | type) == "string" then .timestamp else "" end' 2>/dev/null || true)
+  TB_PENDING_RUN_ID=$(printf '%s' "$raw" | jq -r 'if (.run_id | type) == "string" then .run_id else "" end' 2>/dev/null || true)
+  if [[ -z $TB_PENDING_SNAPSHOT_ID ]]; then
+    return 1
+  fi
+  if [[ -z $TB_PENDING_SNAPSHOT_TIME ]]; then
+    TB_PENDING_SNAPSHOT_TIME=$(tb_iso_utc)
+  fi
+  if [[ -z $TB_PENDING_RUN_ID ]]; then
+    TB_PENDING_RUN_ID="desconocido"
+  fi
+  return 0
+}
+
+tb_sizes_json() {
+  jq -cn \
+    --argjson db "$TB_DB_BYTES" \
+    --argjson dump "$TB_DUMP_BYTES" \
+    --argjson source "$TB_SOURCE_BYTES" \
+    --argjson keys "$TB_KEYS_BYTES" \
+    --argjson caddy "$TB_CADDY_BYTES" \
+    --argjson manifest "$TB_MANIFEST_BYTES" \
+    --argjson added "$TB_DATA_ADDED" \
+    '{database_bytes:$db,dump_bytes:$dump,source_archive_bytes:$source,keys_bytes:$keys,caddy_bytes:$caddy,manifest_bytes:$manifest,restic_data_added_bytes:$added}'
+}
+
+tb_error_json() {
+  jq -cn --argjson code "${TB_ERROR_CODE:-1}" --arg phase "${TB_ERROR_PHASE:-}" --arg message "${TB_ERROR_MESSAGE:-}" \
+    '{code:$code,phase:$phase,message:$message}'
+}
+
+tb_build_run_status_json() {
+  local result=$1 exit_code=$2 pending=false err_json='null'
+  if [[ -f $PENDING_FILE ]]; then pending=true; fi
+  if [[ $result != OK ]]; then err_json=$(tb_error_json); fi
+
+  jq -n \
+    --argjson schema "$TB_SCHEMA_VERSION" \
+    --arg run_id "$TB_RUN_ID" \
+    --arg result "$result" \
+    --argjson exit_code "$exit_code" \
+    --arg started_at "$TB_STARTED_AT" \
+    --arg finished_at "$TB_FINISHED_AT" \
+    --argjson started_epoch "$TB_STARTED_EPOCH" \
+    --argjson finished_epoch "$TB_FINISHED_EPOCH" \
+    --argjson duration "$TB_RUN_DURATION" \
+    --arg last_success "$TB_LAST_SUCCESS_AT" \
+    --arg sid "$TB_SNAPSHOT_ID" \
+    --arg stime "$TB_SNAPSHOT_TIME" \
+    --argjson pending "$pending" \
+    --argjson sizes "$(tb_sizes_json)" \
+    --argjson counts "$TB_COUNTS_JSON" \
+    --arg manifest_sha "$TB_MANIFEST_SHA" \
+    --argjson pg_restore "$TB_VAL_PG_RESTORE" \
+    --argjson archives "$TB_VAL_ARCHIVES" \
+    --argjson check_local "$TB_VAL_CHECK_LOCAL" \
+    --argjson check_remote "$TB_VAL_CHECK_REMOTE" \
+    --argjson free_mb "$TB_DISK_FREE_MB" \
+    --argjson required_mb "$TB_DISK_REQUIRED_MB" \
+    --argjson q_used "$TB_QUOTA_USED_BYTES" \
+    --argjson q_limit "$TB_QUOTA_LIMIT_BYTES" \
+    --argjson q_percent "$TB_QUOTA_PERCENT" \
+    --arg q_at "$TB_QUOTA_CHECKED_AT" \
+    --argjson remote_reachable "$TB_REMOTE_REACHABLE" \
+    --argjson retries "$TB_RETRIES" \
+    --argjson error "$err_json" \
+    '{
+      schema_version: $schema,
+      run_id: $run_id,
+      mode: "run",
+      result: $result,
+      exit_code: $exit_code,
+      started_at: $started_at,
+      finished_at: $finished_at,
+      started_epoch: $started_epoch,
+      finished_epoch: $finished_epoch,
+      duration_seconds: $duration,
+      last_success_at: (if $last_success == "" then null else $last_success end),
+      snapshot_id: (if $sid == "" then null else $sid end),
+      snapshot_time: (if $stime == "" then null else $stime end),
+      pending: $pending,
+      sizes: $sizes,
+      counts: $counts,
+      validation: {
+        manifest_sha256: (if $manifest_sha == "" then null else $manifest_sha end),
+        pg_restore_list_ok: $pg_restore,
+        archives_ok: $archives,
+        check_local_ok: $check_local,
+        check_remote_ok: $check_remote
+      },
+      disk: {free_mb: $free_mb, required_mb: $required_mb},
+      quota: {used_bytes: $q_used, limit_bytes: $q_limit, percent: $q_percent, checked_at: (if $q_at == "" then null else $q_at end)},
+      remote: {reachable: $remote_reachable},
+      retries: $retries,
+      error: $error
+    }'
+}
+
+tb_empty_status_base() {
+  jq -cn '{
+    schema_version: 1, run_id: null, mode: null, result: null, exit_code: null,
+    started_at: null, finished_at: null, started_epoch: null, finished_epoch: null,
+    duration_seconds: null, last_success_at: null, snapshot_id: null, snapshot_time: null,
+    pending: false,
+    sizes: {database_bytes:0,dump_bytes:0,source_archive_bytes:0,keys_bytes:0,caddy_bytes:0,manifest_bytes:0,restic_data_added_bytes:0},
+    counts: {tables:null,rows:null,foreign_keys:null,indexes:null,views:null,functions:null,triggers:null,sequences:null},
+    validation: {manifest_sha256:null,pg_restore_list_ok:false,archives_ok:false,check_local_ok:false,check_remote_ok:false},
+    disk: {free_mb:null,required_mb:null},
+    quota: {used_bytes:null,limit_bytes:null,percent:null,checked_at:null},
+    remote: {reachable:false}, retries:0, error:null
+  }'
+}
+
+# En sync partimos del status anterior y solo cambiamos lo relativo al intento.
+tb_build_sync_status_json() {
+  local result=$1 exit_code=$2 pending=false err_json='null'
+  local base=$TB_PREV_STATUS_JSON
+  if [[ -z $base ]]; then
+    base=$(tb_empty_status_base)
+  fi
+  if [[ -f $PENDING_FILE ]]; then pending=true; fi
+  if [[ $result != OK ]]; then err_json=$(tb_error_json); fi
+
+  local sid="" stime="" check_remote=false quota_json=""
+  if [[ $result == OK ]]; then
+    sid=$TB_PENDING_SNAPSHOT_ID
+    stime=$TB_PENDING_SNAPSHOT_TIME
+    check_remote=true
+  fi
+  if [[ -n ${TB_QUOTA_UPDATED_JSON:-} ]]; then
+    quota_json=$TB_QUOTA_UPDATED_JSON
+  fi
+
+  jq -n \
+    --argjson base "$base" \
+    --argjson schema "$TB_SCHEMA_VERSION" \
+    --arg run_id "$TB_RUN_ID" \
+    --arg result "$result" \
+    --argjson exit_code "$exit_code" \
+    --arg started_at "$TB_STARTED_AT" \
+    --arg finished_at "$TB_FINISHED_AT" \
+    --argjson started_epoch "$TB_STARTED_EPOCH" \
+    --argjson finished_epoch "$TB_FINISHED_EPOCH" \
+    --argjson duration "$TB_RUN_DURATION" \
+    --arg last_success "$TB_LAST_SUCCESS_AT" \
+    --arg sid "$sid" \
+    --arg stime "$stime" \
+    --argjson pending "$pending" \
+    --argjson check_remote "$check_remote" \
+    --arg quota_json "$quota_json" \
+    --argjson retries "$TB_RETRIES" \
+    --argjson error "$err_json" \
+    '$base + {
+      schema_version: $schema,
+      run_id: $run_id,
+      mode: "sync",
+      result: $result,
+      exit_code: $exit_code,
+      started_at: $started_at,
+      finished_at: $finished_at,
+      started_epoch: $started_epoch,
+      finished_epoch: $finished_epoch,
+      duration_seconds: $duration,
+      last_success_at: (if $last_success == "" then ($base.last_success_at // null) else $last_success end),
+      snapshot_id: (if $sid == "" then ($base.snapshot_id // null) else $sid end),
+      snapshot_time: (if $stime == "" then ($base.snapshot_time // null) else $stime end),
+      pending: $pending,
+      validation: (($base.validation // {}) + {check_remote_ok: $check_remote}),
+      quota: (if $quota_json == "" then ($base.quota // {used_bytes:null,limit_bytes:null,percent:null,checked_at:null}) else ($quota_json | fromjson) end),
+      remote: {reachable: ($result == "OK")},
+      retries: $retries,
+      error: $error
+    }'
+}
+
+tb_write_status() {
+  local result=$1 exit_code=$2 json tmp
+  TB_FINISHED_EPOCH=$(date +%s)
+  TB_FINISHED_AT=$(tb_iso_utc)
+  local dur=$(( TB_FINISHED_EPOCH - TB_STARTED_EPOCH ))
+  if (( dur < 0 )); then dur=0; fi
+  TB_RUN_DURATION=$dur
+  if [[ $result == OK ]]; then
+    TB_LAST_SUCCESS_AT=$TB_FINISHED_AT
+  fi
+
+  if [[ $TB_MODE == sync ]]; then
+    json=$(tb_build_sync_status_json "$result" "$exit_code") || return 1
+  else
+    json=$(tb_build_run_status_json "$result" "$exit_code") || return 1
+  fi
+
+  mkdir -p -- "$(dirname -- "$STATUS_FILE")" 2>/dev/null || true
+  tmp=$(mktemp "$STATUS_FILE.tmp.XXXXXX") || return 1
+  TB_STATUS_TMP=$tmp
+  if ! printf '%s\n' "$json" > "$tmp"; then
+    rm -f -- "$tmp" 2>/dev/null || true
+    TB_STATUS_TMP=""
+    return 1
+  fi
+  chmod 600 -- "$tmp" 2>/dev/null || true
+  if ! mv -f -- "$tmp" "$STATUS_FILE"; then
+    rm -f -- "$tmp" 2>/dev/null || true
+    TB_STATUS_TMP=""
+    return 1
+  fi
+  TB_STATUS_TMP=""
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Subida de status y cuota (rclone)
+# ---------------------------------------------------------------------------
+
+tb_upload_status() {
+  TB_LAST_UPLOAD_ERR=""
+  if [[ -z ${REMOTE_REPORTS:-} ]]; then
+    tb_log warn status_upload_skipped '{"reason":"REMOTE_REPORTS vacío"}' ""
+    return 0
+  fi
+  if [[ ! -x ${RCLONE_BIN:-} ]]; then
+    TB_LAST_UPLOAD_ERR="RCLONE_BIN no es ejecutable: ${RCLONE_BIN:-}"
+    tb_log error status_upload_failed "$(jq -cn --arg msg "$TB_LAST_UPLOAD_ERR" --argjson code 7 '{code:7,message:$msg}')" fail
+    return 7
+  fi
+
+  # REMOTE_REPORTS puede venir como "rclone:gdrive:..." (formato de restic) o como
+  # "gdrive:..." (formato nativo de rclone). rclone copyto espera sin el prefijo "rclone:".
+  local reports_cli="${REMOTE_REPORTS#rclone:}"
+  local dest="${reports_cli%/}/status.json"
+  local attempt=1 max=${SYNC_RETRIES:-1} rc=0
+  local out="$TB_WORK/rclone_status.log"
+  local -a cfg=()
+  if [[ -n ${RCLONE_CONFIG:-} ]]; then cfg=(--config "$RCLONE_CONFIG"); fi
+
+  : > "$out"
+  while (( attempt <= max )); do
+    rc=0
+    tb_run_with_timeout 120 "$RCLONE_BIN" "${cfg[@]}" copyto --retries 1 --low-level-retries 2 "$STATUS_FILE" "$dest" >"$out" 2>&1 || rc=$?
+    if (( rc == 0 )); then
+      TB_REMOTE_REACHABLE="true"
+      tb_log info status_uploaded "$(jq -cn --arg dest "$dest" --argjson attempt "$attempt" '{destination:$dest,attempt:$attempt}')" ok
+      return 0
+    fi
+    TB_RETRIES=$((TB_RETRIES + 1))
+    local text
+    text=$(tb_tail_message "$out" 500)
+    if (( rc == 124 )) && [[ -z $text ]]; then text="timeout (120 s) subiendo status.json"; fi
+    if tb_is_auth_error "$text"; then
+      TB_LAST_UPLOAD_ERR=$text
+      TB_REMOTE_REACHABLE="false"
+      tb_log error status_upload_failed "$(jq -cn --arg msg "$text" --argjson code 8 '{code:8,message:$msg}')" fail
+      return 8
+    fi
+    TB_LAST_UPLOAD_ERR=$text
+    tb_log warn status_upload_retry "$(jq -cn --argjson attempt "$attempt" --arg msg "$text" '{attempt:$attempt,error:$msg}')" ""
+    if (( attempt < max )); then tb_backoff_sleep "$attempt"; fi
+    attempt=$((attempt + 1))
+  done
+  TB_REMOTE_REACHABLE="false"
+  tb_log error status_upload_failed "$(jq -cn --arg msg "$TB_LAST_UPLOAD_ERR" --argjson code 7 '{code:7,message:$msg}')" fail
+  return 7
+}
+
+tb_try_upload_status() {
+  if [[ -z ${REMOTE_REPORTS:-} || ! -x ${RCLONE_BIN:-} || ! -f ${STATUS_FILE:-} ]]; then
+    return 0
+  fi
+  local rc=0
+  tb_upload_status || rc=$?
+  return "$rc"
+}
+
+tb_collect_quota() {
+  TB_QUOTA_UPDATED_JSON=""
+  if [[ -z ${RCLONE_REMOTE:-} ]]; then
+    tb_log info quota_skipped '{"reason":"RCLONE_REMOTE vacío"}' ""
+    return 0
+  fi
+  if [[ ! -x ${RCLONE_BIN:-} ]]; then
+    tb_log warn quota_skipped '{"reason":"rclone no disponible"}' ""
+    return 0
+  fi
+  local -a cfg=()
+  if [[ -n ${RCLONE_CONFIG:-} ]]; then cfg=(--config "$RCLONE_CONFIG"); fi
+  local out="$TB_WORK/quota.out" err="$TB_WORK/quota.err" rc=0
+  tb_run_with_timeout 30 "$RCLONE_BIN" "${cfg[@]}" about "${RCLONE_REMOTE}:" --json >"$out" 2>"$err" || rc=$?
+  if (( rc != 0 )); then
+    tb_log warn quota_failed "$(jq -cn --arg msg "$(tb_tail_message "$err" 300)" --argjson rc "$rc" '{rc:$rc,message:$msg}')" ""
+    return 0
+  fi
+  local parsed
+  if ! parsed=$(jq -c '{used: (if (.used | type) == "number" then .used else null end), total: (if (.total | type) == "number" then .total else null end)}' "$out" 2>/dev/null); then
+    tb_log warn quota_failed '{"message":"respuesta JSON inválida de rclone about"}' ""
+    return 0
+  fi
+  local used total pct ts
+  used=$(printf '%s' "$parsed" | jq -r '.used // "null"')
+  total=$(printf '%s' "$parsed" | jq -r '.total // "null"')
+  pct=$(printf '%s' "$parsed" | jq -r 'if .used != null and .total != null and .total > 0 then ((.used / .total) * 10000 | round) / 100 else "null" end')
+  ts=$(tb_iso_utc)
+  TB_QUOTA_USED_BYTES=$used
+  TB_QUOTA_LIMIT_BYTES=$total
+  TB_QUOTA_PERCENT=$pct
+  TB_QUOTA_CHECKED_AT=$ts
+  TB_QUOTA_UPDATED_JSON=$(jq -cn --argjson used "$used" --argjson limit "$total" --argjson pct "$pct" --arg at "$ts" '{used_bytes:$used,limit_bytes:$limit,percent:$pct,checked_at:$at}')
+  TB_REMOTE_REACHABLE="true"
+  tb_log info quota_ok "$(jq -cn --argjson used "$used" --argjson limit "$total" --argjson pct "$pct" '{used_bytes:$used,limit_bytes:$limit,percent:$pct}')" ok
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# Operaciones restic
+# ---------------------------------------------------------------------------
+
+tb_build_restic_args() {
+  local repo=$1
+  TB_RESTIC_ARGS=("$RESTIC_BIN" -r "$repo" --password-file "$RESTIC_PASSWORD_FILE")
+  if [[ $repo == rclone:* ]]; then
+    TB_RESTIC_ARGS+=(-o "rclone.program=$RCLONE_BIN")
+  fi
+}
+
+tb_run_restic_check() {
+  local repo=$1 mode=$2 outfile=$3 rc=0
+  tb_build_restic_args "$repo"
+  local -a args=("${TB_RESTIC_ARGS[@]}" check)
+  case $mode in
+    full) args+=(--read-data) ;;
+    subset)
+      if [[ -n ${CHECK_READ_DATA_SUBSET:-} ]]; then
+        args+=(--read-data-subset="$CHECK_READ_DATA_SUBSET")
+      fi
+      ;;
+    quick) ;;
+    *) return 2 ;;
+  esac
+  : > "$outfile"
+  "${args[@]}" >"$outfile" 2>&1 || rc=$?
+  return "$rc"
+}
+
+tb_forget() {
+  local which=$1 mode=$2 repo
+  local -a keep=()
+  case $which in
+    local)
+      repo=$LOCAL_REPO
+      keep=(--keep-daily "$RETENTION_LOCAL_DAILY")
+      ;;
+    remote)
+      repo=$REMOTE_REPO
+      keep=(--keep-daily "$RETENTION_REMOTE_DAILY" --keep-weekly "$RETENTION_REMOTE_WEEKLY" --keep-monthly "$RETENTION_REMOTE_MONTHLY")
+      ;;
+    *) return 10 ;;
+  esac
+
+  tb_build_restic_args "$repo"
+  local -a args=("${TB_RESTIC_ARGS[@]}" forget --group-by host --tag tutoria "${keep[@]}")
+  if [[ $mode == dry-run ]]; then
+    args+=(--dry-run --prune)
+  else
+    args+=(--prune)
+  fi
+  local out="$TB_WORK/forget_${which}_${mode}.out" err="$TB_WORK/forget_${which}_${mode}.err" rc=0
+  : > "$out"; : > "$err"
+  "${args[@]}" >"$out" 2>"$err" || rc=$?
+  if (( rc != 0 )); then
+    local text
+    text="$(tb_tail_message "$err" 400) $(tb_tail_message "$out" 400)"
+    TB_LAST_RETENTION_ERR=$text
+    if tb_is_auth_error "$text"; then
+      tb_log error "retention_${which}_failed" "$(jq -cn --arg msg "$text" --argjson code 8 --arg mode "$mode" --arg which "$which" '{code:8,mode:$mode,target:$which,message:$msg}')" fail
+      return 8
+    fi
+    tb_log error "retention_${which}_failed" "$(jq -cn --arg msg "$text" --argjson code 10 --arg mode "$mode" --arg which "$which" '{code:10,mode:$mode,target:$which,message:$msg}')" fail
+    return 10
+  fi
+  tb_log info "retention_${which}_ok" "$(jq -cn --arg mode "$mode" --arg which "$which" '{mode:$mode,target:$which}')" ok
+  return 0
+}
+
+tb_copy_to_remote() {
+  tb_build_restic_args "$REMOTE_REPO"
+  local out="$TB_WORK/restic_copy.log"
+  local attempt=1 max=${SYNC_RETRIES:-1} rc=0
+  while (( attempt <= max )); do
+    : > "$out"
+    rc=0
+    RESTIC_FROM_PASSWORD_FILE="$RESTIC_PASSWORD_FILE" \
+      "${TB_RESTIC_ARGS[@]}" copy --from-repo "$LOCAL_REPO" --from-password-file "$RESTIC_PASSWORD_FILE" \
+      >"$out" 2>&1 || rc=$?
+    if (( rc == 0 )); then
+      TB_REMOTE_REACHABLE="true"
+      tb_log info copy_ok "$(jq -cn --argjson attempt "$attempt" '{attempt:$attempt}')" ok
+      return 0
+    fi
+    TB_RETRIES=$((TB_RETRIES + 1))
+    local text
+    text=$(tb_tail_message "$out" 600)
+    TB_LAST_REMOTE_ERR=$text
+    if tb_is_auth_error "$text"; then
+      TB_REMOTE_REACHABLE="false"
+      tb_log error copy_failed "$(jq -cn --arg msg "$text" --argjson code 8 --argjson attempt "$attempt" '{code:8,attempt:$attempt,message:$msg}')" fail
+      return 8
+    fi
+    tb_log warn copy_retry "$(jq -cn --argjson attempt "$attempt" --arg msg "$text" '{attempt:$attempt,error:$msg}')" ""
+    if (( attempt < max )); then tb_backoff_sleep "$attempt"; fi
+    attempt=$((attempt + 1))
+  done
+  TB_REMOTE_REACHABLE="false"
+  tb_log error copy_failed "$(jq -cn --arg msg "$TB_LAST_REMOTE_ERR" --argjson code 7 --argjson attempt "$((attempt - 1))" '{code:7,attempt:$attempt,message:$msg}')" fail
+  return 7
+}
+
+tb_backup_local() {
+  tb_build_restic_args "$LOCAL_REPO"
+  local -a args=("${TB_RESTIC_ARGS[@]}" backup --json --host "$TB_HOST" --tag tutoria --tag automatic)
+  if [[ -n ${TB_RESTIC_TIME_OPT:-} ]]; then
+    args+=(--time "$TB_RESTIC_TIME_OPT")
+  fi
+  args+=(.)
+  local out="$TB_WORK/restic_backup.json" err="$TB_WORK/restic_backup.err" rc=0
+  : > "$out"; : > "$err"
+  ( cd -- "$TB_STAGING" && "${args[@]}" >"$out" 2>"$err" ) || rc=$?
+  if (( rc != 0 )); then
+    local msg
+    msg=$(tb_tail_message "$err" 600)
+    tb_fail 6 backup_local "restic backup local falló (rc=$rc): $msg"
+  fi
+
+  local summary=""
+  summary=$(jq -c 'select(.message_type == "summary")' "$out" 2>/dev/null | tail -n 1 || true)
+  if [[ -z $summary ]]; then
+    tb_fail 6 backup_local "restic backup no produjo un resumen JSON (rc=$rc)"
+  fi
+  TB_NEW_SNAPSHOT_ID=$(printf '%s' "$summary" | jq -r '.snapshot_id // empty' 2>/dev/null || true)
+  TB_DATA_ADDED=$(printf '%s' "$summary" | jq -r '(.data_added // .data_added_packed // 0) | tostring' 2>/dev/null || true)
+  if [[ -z $TB_NEW_SNAPSHOT_ID ]]; then
+    tb_fail 6 backup_local "restic backup no devolvió snapshot_id"
+  fi
+  if [[ ! $TB_DATA_ADDED =~ ^[0-9]+$ ]]; then TB_DATA_ADDED=0; fi
+
+  local stime=""
+  if stime=$("${TB_RESTIC_ARGS[@]}" snapshots --json --no-lock "$TB_NEW_SNAPSHOT_ID" 2>/dev/null \
+      | jq -r '.[0].time // empty' 2>/dev/null); then
+    :
+  else
+    stime=""
+  fi
+  if [[ -z $stime ]]; then
+    stime=$(printf '%s' "$summary" | jq -r '.backup_start // .backup_end // empty' 2>/dev/null || true)
+  fi
+  if [[ -z $stime ]]; then stime=$(tb_iso_utc); fi
+  TB_NEW_SNAPSHOT_TIME=$stime
+
+  tb_log info backup_local_ok "$(jq -cn --arg snapshot "$TB_NEW_SNAPSHOT_ID" --arg time "$TB_NEW_SNAPSHOT_TIME" --argjson added "$TB_DATA_ADDED" '{snapshot_id:$snapshot,snapshot_time:$time,restic_data_added_bytes:$added}')" ok
+}
+
+tb_check_local_run() {
+  local out="$TB_WORK/check_local_run.out" rc=0
+  tb_run_restic_check "$LOCAL_REPO" subset "$out" || rc=$?
+  if (( rc != 0 )); then
+    local text
+    text=$(tb_tail_message "$out" 600)
+    TB_VAL_CHECK_LOCAL="false"
+    if tb_is_auth_error "$text"; then
+      tb_fail 8 check_local "restic check local falló: $text"
+    fi
+    tb_fail 9 check_local "restic check local falló: $text"
+  fi
+  TB_VAL_CHECK_LOCAL="true"
+  tb_log info check_local_ok "$(jq -cn --arg subset "${CHECK_READ_DATA_SUBSET:-}" '{subset:$subset}')" ok
+}
+
+tb_check_remote_run() {
+  local out="$TB_WORK/check_remote_run.out" rc=0
+  tb_run_restic_check "$REMOTE_REPO" subset "$out" || rc=$?
+  if (( rc != 0 )); then
+    local text
+    text=$(tb_tail_message "$out" 600)
+    TB_VAL_CHECK_REMOTE="false"
+    TB_REMOTE_REACHABLE="false"
+    if tb_is_auth_error "$text"; then
+      tb_fail 8 check_remote "restic check remoto falló: $text"
+    fi
+    tb_fail 9 check_remote "restic check remoto falló: $text"
+  fi
+  TB_VAL_CHECK_REMOTE="true"
+  TB_REMOTE_REACHABLE="true"
+  tb_log info check_remote_ok "$(jq -cn --arg subset "${CHECK_READ_DATA_SUBSET:-}" '{subset:$subset}')" ok
+}
+
+# ---------------------------------------------------------------------------
+# Construcción del payload (solo run)
+# ---------------------------------------------------------------------------
+
+tb_docker_compose_db() {
+  "$DOCKER_BIN" compose \
+    --project-name "$COMPOSE_PROJECT" \
+    --project-directory "$PROJECT_DIR" \
+    -f "$COMPOSE_FILE" \
+    --env-file "$ENV_FILE" \
+    exec -T "$DB_SERVICE" "$@"
+}
+
+tb_check_disk() {
+  local free_mb req latest_size=0 line hint=0
+  free_mb=$(df -Pm -- "$STATE_DIR" 2>/dev/null | awk 'NR == 2 {print $4}')
+  if [[ ! $free_mb =~ ^[0-9]+$ ]]; then
+    tb_fail 4 disk "no se pudo determinar el espacio libre en $STATE_DIR"
+  fi
+  req=$MIN_FREE_MB
+
+  if [[ -d $PROJECT_DIR/backups ]]; then
+    line=$({ find "$PROJECT_DIR/backups" -maxdepth 1 -type f -name 'tutoria_*.dump' -printf '%T@ %s\n' 2>/dev/null || true; } | sort -n | tail -n 1)
+    if [[ $line =~ ^[0-9]+(\.[0-9]+)?[[:space:]]+([0-9]+)$ ]]; then
+      latest_size=${BASH_REMATCH[2]}
+    fi
+  fi
+  if (( latest_size > 0 )); then
+    hint=$(( (latest_size * MIN_FREE_MULTIPLIER + 1048575) / 1048576 + MIN_FREE_MARGIN_MB ))
+    if (( hint > req )); then req=$hint; fi
+  fi
+
+  TB_DISK_FREE_MB=$free_mb
+  TB_DISK_REQUIRED_MB=$req
+  tb_log info disk_check "$(jq -cn --argjson free "$free_mb" --argjson req "$req" --argjson last "$latest_size" '{free_mb:$free,required_mb:$req,last_dump_bytes:$last}')" ""
+  if (( 10#$free_mb < 10#$req )); then
+    tb_fail 4 disk "espacio libre insuficiente: ${free_mb} MB disponibles < ${req} MB requeridos"
+  fi
+}
+
+tb_dump_database() {
+  local out="$TB_PAYLOAD_DIR/database.dump" err="$TB_WORK/pg_dump.err" rc=0
+  : > "$out"
+  chmod 600 -- "$out" 2>/dev/null || true
+  tb_docker_compose_db pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc -Z0 --no-password >"$out" 2>"$err" || rc=$?
+  if (( rc != 0 )); then
+    local msg
+    msg=$(tb_tail_message "$err" 600)
+    tb_fail 5 dump "pg_dump falló (rc=$rc): $msg"
+  fi
+  local size
+  size=$(tb_file_size "$out")
+  if (( size <= 0 )); then
+    tb_fail 5 dump "pg_dump produjo un archivo vacío"
+  fi
+  TB_DUMP_BYTES=$size
+  tb_log info dump_ok "$(jq -cn --argjson size "$size" '{size_bytes:$size}')" ok
+}
+
+tb_dump_globals() {
+  local out="$TB_PAYLOAD_DIR/globals.sql" err="$TB_WORK/pg_dumpall.err" rc=0
+  # En la VM no existe el rol postgres: tutoria_app es SUPERUSER y puede leer los roles globales.
+  tb_docker_compose_db pg_dumpall -U "$DB_USER" --globals-only --no-password >"$out" 2>"$err" || rc=$?
+  if (( rc != 0 )); then
+    local msg
+    msg=$(tb_tail_message "$err" 600)
+    tb_fail 5 dump "pg_dumpall --globals-only falló (rc=$rc): $msg"
+  fi
+  local size
+  size=$(tb_file_size "$out")
+  if (( size <= 0 )); then
+    tb_fail 5 dump "pg_dumpall produjo un archivo vacío"
+  fi
+  tb_log info globals_ok "$(jq -cn --argjson size "$size" '{size_bytes:$size}')" ok
+}
+
+tb_collect_counts() {
+  local out="$TB_WORK/counts.json" err="$TB_WORK/counts.err" rc=0
+  tb_docker_compose_db psql -X -q -A -t -w -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" \
+    <"$TB_COUNTS_SQL" >"$out" 2>"$err" || rc=$?
+  if (( rc != 0 )); then
+    local msg
+    msg=$(tb_tail_message "$err" 600)
+    tb_fail 5 counts "psql (counts.sql) falló (rc=$rc): $msg"
+  fi
+
+  local raw
+  raw=$(tr -d '\r\n' < "$out")
+  if ! printf '%s' "$raw" | jq -e '
+      (type == "object")
+      and ((.counts | type) == "object")
+      and ([.counts.tables, .counts.rows, .counts.foreign_keys, .counts.indexes,
+            .counts.views, .counts.functions, .counts.triggers, .counts.sequences] | all(type == "number"))
+      and ((.database_size_bytes | type) == "number")
+      and ((.server_version | type) == "string")
+      and ((.name | type) == "string")
+    ' >/dev/null 2>&1; then
+    local sample
+    sample=$(printf '%s' "$raw" | head -c 300)
+    tb_fail 5 counts "respuesta inválida de counts.sql: $sample"
+  fi
+
+  TB_COUNTS_JSON=$(printf '%s' "$raw" | jq -c '.counts | {tables,rows,foreign_keys,indexes,views,functions,triggers,sequences}')
+  TB_DB_BYTES=$(printf '%s' "$raw" | jq -r '.database_size_bytes | tostring')
+  TB_DB_NAME=$(printf '%s' "$raw" | jq -r '.name')
+  TB_DB_SERVER_VERSION=$(printf '%s' "$raw" | jq -r '.server_version')
+  tb_log info counts_ok "$(jq -cn --argjson counts "$TB_COUNTS_JSON" --argjson size "$TB_DB_BYTES" --arg version "$TB_DB_SERVER_VERSION" '{counts:$counts,database_size_bytes:$size,server_version:$version}')" ok
+}
+
+tb_archive_one_volume() {
+  local vol=$1 name=$2
+  local outdir="$TB_PAYLOAD_DIR/volumes"
+  local out="$outdir/$name" err="$TB_WORK/volume_${name}.err" rc=0
+  rm -f -- "$out"
+  "$DOCKER_BIN" run --rm --network none \
+    -v "$vol:/src:ro" -v "$outdir:/out" \
+    "$VOLUME_HELPER_IMAGE" tar -C /src -czf "/out/$name" . \
+    >"$TB_WORK/volume_${name}.out" 2>"$err" || rc=$?
+  if (( rc != 0 )); then
+    local msg
+    msg=$(tb_tail_message "$err" 600)
+    tb_fail 5 volumes "no se pudo archivar el volumen $vol (rc=$rc): $msg"
+  fi
+  if [[ ! -s $out ]]; then
+    tb_fail 5 volumes "el archivo del volumen quedó vacío: $out"
+  fi
+  mv -f -- "$out" "$TB_PAYLOAD_DIR/$name"
+}
+
+tb_archive_volumes() {
+  tb_archive_one_volume "$KEYS_VOLUME" keys.tar.gz
+  tb_archive_one_volume "$CADDY_DATA_VOLUME" caddy_data.tar.gz
+  rmdir -- "$TB_PAYLOAD_DIR/volumes" 2>/dev/null || true
+  TB_KEYS_BYTES=$(tb_file_size "$TB_PAYLOAD_DIR/keys.tar.gz")
+  TB_CADDY_BYTES=$(tb_file_size "$TB_PAYLOAD_DIR/caddy_data.tar.gz")
+  tb_log info volumes_ok "$(jq -cn --argjson keys "$TB_KEYS_BYTES" --argjson caddy "$TB_CADDY_BYTES" '{keys_bytes:$keys,caddy_bytes:$caddy}')" ok
+}
+
+tb_archive_source() {
+  local out="$TB_PAYLOAD_DIR/source.tar.gz" err="$TB_WORK/source.err" rc=0
+  local -a excludes=(
+    --exclude=node_modules
+    --exclude=.pnpm-store
+    --exclude=.git
+    --exclude=.env
+    --exclude=./backups
+    --exclude=.tmp
+  )
+  local rel
+  while IFS= read -r rel; do
+    if [[ -z $rel ]]; then continue; fi
+    # deploy/backups/bin es código del respaldo, no un directorio de build.
+    if [[ $rel == ./deploy/backups/bin ]]; then continue; fi
+    excludes+=("--exclude=$rel")
+  done < <(cd "$PROJECT_DIR" && find . \( -name node_modules -o -name .git -o -name .pnpm-store \) -prune -o -type d \( -name bin -o -name obj -o -name dist \) -print 2>/dev/null)
+
+  tar -C "$PROJECT_DIR" "${excludes[@]}" -czf "$out" . >"$TB_WORK/source.out" 2>"$err" || rc=$?
+  if (( rc != 0 )); then
+    local msg
+    msg=$(tb_tail_message "$err" 600)
+    tb_fail 5 source "tar del código falló (rc=$rc): $msg"
+  fi
+  if [[ ! -s $out ]]; then
+    tb_fail 5 source "source.tar.gz quedó vacío"
+  fi
+  TB_SOURCE_BYTES=$(tb_file_size "$out")
+  tb_log info source_ok "$(jq -cn --argjson size "$TB_SOURCE_BYTES" '{size_bytes:$size}')" ok
+}
+
+tb_copy_env() {
+  local out="$TB_PAYLOAD_DIR/env"
+  if ! cp -- "$ENV_FILE" "$out"; then
+    tb_fail 5 env "no se pudo copiar ENV_FILE a payload/env"
+  fi
+  chmod 600 -- "$out" 2>/dev/null || true
+  if [[ ! -s $out ]]; then
+    tb_fail 5 env "payload/env quedó vacío"
+  fi
+  local size
+  size=$(tb_file_size "$out")
+  # No se registra contenido ni nombres de variables: solo tamaño.
+  tb_log info env_ok "$(jq -cn --argjson size "$size" '{size_bytes:$size}')" ok
+}
+
+tb_validate_payload() {
+  local name file
+  for name in database.dump globals.sql source.tar.gz keys.tar.gz caddy_data.tar.gz env; do
+    file="$TB_PAYLOAD_DIR/$name"
+    if [[ ! -s $file ]]; then
+      tb_fail 9 validate "archivo de payload ausente o vacío: payload/$name"
+    fi
+  done
+
+  for name in source.tar.gz keys.tar.gz caddy_data.tar.gz; do
+    file="$TB_PAYLOAD_DIR/$name"
+    if ! gzip -t -- "$file" 2>"$TB_WORK/gzip_${name}.err"; then
+      tb_fail 9 validate "gzip -t falló para payload/$name: $(tb_tail_message "$TB_WORK/gzip_${name}.err" 300)"
+    fi
+    if ! tar -tzf "$file" >/dev/null 2>"$TB_WORK/tar_${name}.err"; then
+      tb_fail 9 validate "tar -tzf falló para payload/$name: $(tb_tail_message "$TB_WORK/tar_${name}.err" 300)"
+    fi
+  done
+  TB_VAL_ARCHIVES="true"
+  tb_log info archives_check_ok '{}' ok
+
+  local rc=0
+  tb_docker_compose_db pg_restore --list <"$TB_PAYLOAD_DIR/database.dump" \
+    >"$TB_WORK/pg_restore_list.out" 2>"$TB_WORK/pg_restore_list.err" || rc=$?
+  if (( rc != 0 )); then
+    local msg
+    msg=$(tb_tail_message "$TB_WORK/pg_restore_list.err" 600)
+    tb_fail 9 validate "pg_restore --list falló (rc=$rc): $msg"
+  fi
+  if [[ ! -s $TB_WORK/pg_restore_list.out ]]; then
+    tb_fail 9 validate "pg_restore --list no devolvió entradas para database.dump"
+  fi
+  TB_VAL_PG_RESTORE="true"
+  tb_log info pg_restore_list_ok '{"pg_restore_list_ok":true}' ok
+}
+
+tb_write_manifest() {
+  local name size sha entry files_json='[]'
+  local -a order=(database.dump globals.sql source.tar.gz keys.tar.gz caddy_data.tar.gz env)
+  for name in "${order[@]}"; do
+    size=$(tb_file_size "$TB_PAYLOAD_DIR/$name")
+    sha=$(tb_sha256_file "$TB_PAYLOAD_DIR/$name")
+    if [[ ! $sha =~ ^[0-9a-f]{64}$ ]]; then
+      tb_fail 9 manifest "no se pudo calcular SHA-256 de payload/$name"
+    fi
+    entry=$(jq -cn --arg path "payload/$name" --argjson size "$size" --arg sha "$sha" '{path:$path,size:$size,sha256:$sha}')
+    files_json=$(printf '%s' "$files_json" | jq -c --argjson e "$entry" '. + [$e]')
+  done
+
+  local host created_at payload_json manifest tmp
+  host=$(hostname 2>/dev/null || uname -n)
+  created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  payload_json=$(jq -cn \
+    --arg database_dump "payload/database.dump" \
+    --arg globals_sql "payload/globals.sql" \
+    --arg source_archive "payload/source.tar.gz" \
+    --arg keys_archive "payload/keys.tar.gz" \
+    --arg caddy_data_archive "payload/caddy_data.tar.gz" \
+    --arg env "payload/env" \
+    '{database_dump:$database_dump,globals_sql:$globals_sql,source_archive:$source_archive,keys_archive:$keys_archive,caddy_data_archive:$caddy_data_archive,env:$env}')
+
+  local db_name
+  db_name=${TB_DB_NAME:-$DB_NAME}
+  manifest=$(jq -n \
+    --argjson schema "$TB_SCHEMA_VERSION" \
+    --arg run_id "$TB_RUN_ID" \
+    --arg created_at "$created_at" \
+    --arg hostname "$host" \
+    --argjson files "$files_json" \
+    --arg db_name "$db_name" \
+    --arg server_version "$TB_DB_SERVER_VERSION" \
+    --argjson db_size "$TB_DB_BYTES" \
+    --argjson counts "$TB_COUNTS_JSON" \
+    --argjson payload "$payload_json" \
+    '{
+      schema_version: $schema,
+      run_id: $run_id,
+      created_at: $created_at,
+      hostname: $hostname,
+      files: $files,
+      database: {name: $db_name, server_version: $server_version, database_size_bytes: $db_size, counts: $counts},
+      payload: $payload
+    }') || tb_fail 5 manifest "no se pudo construir manifest.json"
+
+  tmp="$TB_STAGING/manifest.json.tmp.$$"
+  if ! printf '%s\n' "$manifest" > "$tmp"; then
+    rm -f -- "$tmp" 2>/dev/null || true
+    tb_fail 5 manifest "no se pudo escribir manifest.json"
+  fi
+  chmod 600 -- "$tmp" 2>/dev/null || true
+  mv -f -- "$tmp" "$TB_STAGING/manifest.json" || tb_fail 5 manifest "no se pudo publicar manifest.json"
+
+  TB_MANIFEST_BYTES=$(tb_file_size "$TB_STAGING/manifest.json")
+  TB_MANIFEST_SHA=$(tb_sha256_file "$TB_STAGING/manifest.json")
+  tb_log info manifest_ok "$(jq -cn --argjson bytes "$TB_MANIFEST_BYTES" --arg sha "$TB_MANIFEST_SHA" --argjson files "${#order[@]}" '{manifest_bytes:$bytes,sha256:$sha,files:$files}')" ok
+}
+
+# ---------------------------------------------------------------------------
+# Cierre común de run/sync
+# ---------------------------------------------------------------------------
+
+tb_finish_success() {
+  local mode=$1
+  if ! tb_write_status OK 0; then
+    tb_fail 7 status "no se pudo escribir STATUS_FILE: $STATUS_FILE"
+  fi
+  TB_FINALIZED=1
+  tb_log info status_written "$(jq -cn --arg file "$STATUS_FILE" '{status_file:$file}')" ok
+
+  local urc=0
+  tb_upload_status || urc=$?
+  if (( urc == 0 )); then
+    if [[ -n ${PANEL_DIR:-} && -x $SCRIPT_DIR/tutoria-backup-panel-worker ]]; then
+      "$SCRIPT_DIR/tutoria-backup-panel-worker" refresh >/dev/null 2>&1 || true
+    fi
+    tb_log info "${mode}_end" "$(jq -cn --argjson duration "$TB_RUN_DURATION" --arg result OK --argjson exit_code 0 --argjson sizes "$(tb_sizes_json)" '{duration_seconds:$duration,result:$result,exit_code:$exit_code,sizes:$sizes}')" ok
+    exit 0
+  fi
+
+  # La copia ya está hecha, pero no se pudo publicar el status: dejamos pending para
+  # que sync lo reintente (si no, Drive nunca se enteraría del fallo ni del OK).
+  local psid="" pts="" prid=""
+  if [[ $mode == sync ]]; then
+    psid=$TB_PENDING_SNAPSHOT_ID
+    pts=$TB_PENDING_SNAPSHOT_TIME
+    prid=$TB_PENDING_RUN_ID
+  else
+    psid=$TB_NEW_SNAPSHOT_ID
+    pts=$TB_NEW_SNAPSHOT_TIME
+    prid=$TB_RUN_ID
+  fi
+  if [[ -n $psid ]]; then
+    if ! tb_write_pending "$psid" "$pts" "$prid"; then
+      tb_log error pending_write_failed "$(jq -cn --arg file "$PENDING_FILE" '{pending_file:$file}')" fail
+    fi
+  fi
+
+  TB_ERROR_CODE=$urc
+  TB_ERROR_PHASE="status_upload"
+  TB_ERROR_MESSAGE=${TB_LAST_UPLOAD_ERR:-"no se pudo subir status.json"}
+  TB_LAST_SUCCESS_AT=$TB_PREV_LAST_SUCCESS_AT
+  TB_SNAPSHOT_ID=$TB_PREV_SNAPSHOT_ID
+  TB_SNAPSHOT_TIME=$TB_PREV_SNAPSHOT_TIME
+  tb_write_status FAIL "$urc" || true
+  tb_log error "${mode}_end" "$(jq -cn --argjson code "$urc" --arg msg "$TB_ERROR_MESSAGE" --argjson pending true --argjson exit_code "$urc" '{result:"FAIL",exit_code:$exit_code,code:$code,pending:$pending,message:$msg}')" fail
+  exit "$urc"
+}
+
+tb_fail() {
+  local code=$1 phase=$2 message=$3
+  if (( TB_FINALIZED == 1 )); then
+    exit "$code"
+  fi
+  TB_FINALIZED=1
+  TB_ERROR_CODE=$code
+  TB_ERROR_PHASE=$phase
+  TB_ERROR_MESSAGE=$message
+  tb_log error phase_failed "$(jq -cn --argjson code "$code" --arg phase "$phase" --arg message "$message" '{error:{code:$code,phase:$phase,message:$message}}')" fail
+  if (( TB_ACTIVE == 1 )); then
+    TB_LAST_SUCCESS_AT=$TB_PREV_LAST_SUCCESS_AT
+    TB_SNAPSHOT_ID=$TB_PREV_SNAPSHOT_ID
+    TB_SNAPSHOT_TIME=$TB_PREV_SNAPSHOT_TIME
+    tb_write_status FAIL "$code" || true
+    tb_try_upload_status || true
+  fi
+  exit "$code"
+}
+
+# ---------------------------------------------------------------------------
+# Subcomando run
+# ---------------------------------------------------------------------------
+
+cmd_run() {
+  local run_time="" arg epoch="" time_epoch=""
+  while (( $# > 0 )); do
+    arg=$1
+    case $arg in
+      --time)
+        if (( $# < 2 )); then tb_usage_error "--time requiere un valor RFC3339"; fi
+        run_time=$2
+        shift 2
+        ;;
+      --time=*)
+        run_time=${arg#--time=}
+        shift
+        ;;
+      -h|--help) usage; exit 0 ;;
+      *) tb_usage_error "opción desconocida para run: $arg" ;;
+    esac
+  done
+
+  if [[ -n $run_time ]]; then
+    if [[ ! $run_time =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]]; then
+      tb_usage_error "--time debe ser RFC3339 (ej. 2026-12-18T18:00:00-05:00): $run_time"
+    fi
+    if ! time_epoch=$(date -u -d "$run_time" +%s 2>/dev/null); then
+      tb_usage_error "--time no es una fecha RFC3339 válida: $run_time"
+    fi
+    epoch=$time_epoch
+    TB_RESTIC_TIME_OPT=$(date -u -d "@$epoch" '+%Y-%m-%d %H:%M:%S')
+  fi
+
+  tb_install_traps
+  tb_load_config
+  tb_start_attempt run run
+  if [[ -n $run_time ]]; then
+    tb_log info run_time_option "$(jq -cn --arg time "$run_time" --arg restic_time "$TB_RESTIC_TIME_OPT" --argjson epoch "$epoch" '{requested_time:$time,restic_time:$restic_time,epoch:$epoch}')" ""
+  fi
+
+  tb_acquire_lock
+  tb_maybe_rotate_log
+
+  tb_set_phase preflight
+  tb_preflight_run
+  tb_prepare_env
+  tb_log info preflight_ok '{}' ok
+  TB_ACTIVE=1
+
+  tb_set_phase disk
+  tb_check_disk
+
+  tb_set_phase staging
+  TB_STAGING=$(mktemp -d "$STATE_DIR/tmp/staging.XXXXXX")
+  chmod 700 -- "$TB_STAGING" 2>/dev/null || true
+  TB_PAYLOAD_DIR="$TB_STAGING/payload"
+  mkdir -p -- "$TB_PAYLOAD_DIR/volumes"
+  chmod 700 -- "$TB_PAYLOAD_DIR" "$TB_PAYLOAD_DIR/volumes" 2>/dev/null || true
+  tb_log info staging_ready "$(jq -cn --arg dir "$TB_STAGING" '{staging:$dir}')" ok
+
+  tb_set_phase dump
+  tb_dump_database
+  tb_dump_globals
+
+  tb_set_phase counts
+  tb_collect_counts
+
+  tb_set_phase volumes
+  tb_archive_volumes
+
+  tb_set_phase source
+  tb_archive_source
+
+  tb_set_phase env
+  tb_copy_env
+
+  tb_set_phase validate
+  tb_validate_payload
+
+  tb_set_phase manifest
+  tb_write_manifest
+
+  tb_set_phase backup_local
+  tb_backup_local
+
+  tb_set_phase copy
+  local rc=0
+  tb_copy_to_remote || rc=$?
+  if (( rc != 0 )); then
+    if ! tb_write_pending "$TB_NEW_SNAPSHOT_ID" "$TB_NEW_SNAPSHOT_TIME" "$TB_RUN_ID"; then
+      tb_log error pending_write_failed "$(jq -cn --arg file "$PENDING_FILE" '{pending_file:$file}')" fail
+    fi
+    tb_fail "$rc" copy "falló la copia local→remoto: ${TB_LAST_REMOTE_ERR:-error desconocido}"
+  fi
+  rm -f -- "$PENDING_FILE" 2>/dev/null || true
+
+  tb_set_phase check_local
+  tb_check_local_run
+  tb_set_phase check_remote
+  tb_check_remote_run
+
+  tb_set_phase retention_local
+  rc=0
+  tb_forget local apply || rc=$?
+  if (( rc != 0 )); then
+    tb_fail "$rc" retention_local "falló restic forget --prune local: ${TB_LAST_RETENTION_ERR:-error desconocido}"
+  fi
+
+  tb_set_phase retention_remote
+  rc=0
+  tb_forget remote apply || rc=$?
+  if (( rc != 0 )); then
+    tb_fail "$rc" retention_remote "falló restic forget --prune remoto: ${TB_LAST_RETENTION_ERR:-error desconocido}"
+  fi
+
+  tb_set_phase quota
+  tb_collect_quota || true
+
+  tb_set_phase status
+  TB_SNAPSHOT_ID=$TB_NEW_SNAPSHOT_ID
+  TB_SNAPSHOT_TIME=$TB_NEW_SNAPSHOT_TIME
+  tb_finish_success run
+}
+
+# ---------------------------------------------------------------------------
+# Subcomando sync
+# ---------------------------------------------------------------------------
+
+cmd_sync() {
+  local arg
+  while (( $# > 0 )); do
+    arg=$1
+    case $arg in
+      -h|--help) usage; exit 0 ;;
+      *) tb_usage_error "opción desconocida para sync: $arg" ;;
+    esac
+  done
+
+  tb_install_traps
+  tb_load_config
+  tb_start_attempt sync sync
+  tb_acquire_lock
+  tb_maybe_rotate_log
+
+  tb_set_phase sync_pending
+  if [[ ! -e $PENDING_FILE ]]; then
+    tb_log info sync_noop "$(jq -cn --arg file "$PENDING_FILE" '{pending_file:$file}')" ok
+    exit 0
+  fi
+
+  tb_preflight_restic
+  tb_preflight_upload
+  tb_prepare_env
+  TB_ACTIVE=1
+
+  if ! tb_read_pending; then
+    tb_fail 7 sync_pending "PENDING_FILE inválido o sin snapshot_id: $PENDING_FILE"
+  fi
+  tb_log info sync_pending_loaded "$(jq -cn --arg sid "$TB_PENDING_SNAPSHOT_ID" --arg time "$TB_PENDING_SNAPSHOT_TIME" --arg rid "$TB_PENDING_RUN_ID" '{snapshot_id:$sid,snapshot_time:$time,pending_run_id:$rid}')" ""
+
+  tb_set_phase copy
+  local rc=0
+  tb_copy_to_remote || rc=$?
+  if (( rc != 0 )); then
+    tb_fail "$rc" copy "sync: falló la copia local→remoto: ${TB_LAST_REMOTE_ERR:-error desconocido}"
+  fi
+
+  tb_set_phase check_remote
+  local out="$TB_WORK/check_remote_sync.out"
+  rc=0
+  tb_run_restic_check "$REMOTE_REPO" quick "$out" || rc=$?
+  if (( rc != 0 )); then
+    local text
+    text=$(tb_tail_message "$out" 600)
+    TB_VAL_CHECK_REMOTE="false"
+    TB_REMOTE_REACHABLE="false"
+    if tb_is_auth_error "$text"; then
+      tb_fail 8 check_remote "sync: check remoto falló: $text"
+    fi
+    tb_fail 9 check_remote "sync: check remoto falló: $text"
+  fi
+  TB_VAL_CHECK_REMOTE="true"
+  TB_REMOTE_REACHABLE="true"
+  tb_log info check_remote_ok '{"mode":"quick"}' ok
+
+  tb_set_phase retention_remote
+  rc=0
+  tb_forget remote apply || rc=$?
+  if (( rc != 0 )); then
+    tb_fail "$rc" retention_remote "sync: falló restic forget --prune remoto: ${TB_LAST_RETENTION_ERR:-error desconocido}"
+  fi
+
+  if ! rm -f -- "$PENDING_FILE"; then
+    tb_fail 7 status "no se pudo eliminar PENDING_FILE: $PENDING_FILE"
+  fi
+
+  tb_set_phase quota
+  tb_collect_quota || true
+
+  tb_set_phase status
+  TB_SNAPSHOT_ID=$TB_PENDING_SNAPSHOT_ID
+  TB_SNAPSHOT_TIME=$TB_PENDING_SNAPSHOT_TIME
+  tb_finish_success sync
+}
+
+# ---------------------------------------------------------------------------
+# Subcomando check
+# ---------------------------------------------------------------------------
+
+cmd_check() {
+  local mode="full" arg seen=""
+  while (( $# > 0 )); do
+    arg=$1
+    case $arg in
+      --read-data)
+        if [[ $seen == quick ]]; then tb_usage_error "--read-data y --quick son excluyentes"; fi
+        seen="read-data"; mode="full"; shift
+        ;;
+      --quick)
+        if [[ $seen == read-data ]]; then tb_usage_error "--read-data y --quick son excluyentes"; fi
+        seen="quick"; mode="quick"; shift
+        ;;
+      -h|--help) usage; exit 0 ;;
+      *) tb_usage_error "opción desconocida para check: $arg" ;;
+    esac
+  done
+
+  tb_install_traps
+  tb_load_config
+  tb_start_nonstatus_context check
+  tb_acquire_lock
+  tb_preflight_restic
+  tb_prepare_env
+  tb_log info check_start "$(jq -cn --arg mode "$mode" '{mode:$mode}')" ""
+
+  local out rc=0 text
+  tb_set_phase check_local
+  out="$TB_WORK/check_local.out"
+  tb_run_restic_check "$LOCAL_REPO" "$mode" "$out" || rc=$?
+  if (( rc != 0 )); then
+    text=$(tb_tail_message "$out" 600)
+    if tb_is_auth_error "$text"; then tb_fail 8 check_local "restic check local falló: $text"; fi
+    tb_fail 9 check_local "restic check local falló: $text"
+  fi
+  tb_log info check_local_ok "$(jq -cn --arg mode "$mode" '{mode:$mode}')" ok
+
+  tb_set_phase check_remote
+  rc=0
+  out="$TB_WORK/check_remote.out"
+  tb_run_restic_check "$REMOTE_REPO" "$mode" "$out" || rc=$?
+  if (( rc != 0 )); then
+    text=$(tb_tail_message "$out" 600)
+    if tb_is_auth_error "$text"; then tb_fail 8 check_remote "restic check remoto falló: $text"; fi
+    tb_fail 9 check_remote "restic check remoto falló: $text"
+  fi
+  tb_log info check_remote_ok "$(jq -cn --arg mode "$mode" '{mode:$mode}')" ok
+
+  tb_log info check_end "$(jq -cn --arg mode "$mode" '{mode:$mode,result:"OK"}')" ok
+  exit 0
+}
+
+# ---------------------------------------------------------------------------
+# Subcomando prune
+# ---------------------------------------------------------------------------
+
+tb_prune_fail() {
+  local rc=$1 text=$2
+  if (( rc == 8 )) || tb_is_auth_error "$text"; then
+    tb_fail 8 prune "$text"
+  fi
+  tb_fail 10 prune "$text"
+}
+
+cmd_prune() {
+  local dry_run=0 arg rc=0 out text dry_json="false"
+  while (( $# > 0 )); do
+    arg=$1
+    case $arg in
+      --dry-run) dry_run=1; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) tb_usage_error "opción desconocida para prune: $arg" ;;
+    esac
+  done
+  if (( dry_run == 1 )); then dry_json="true"; fi
+
+  tb_install_traps
+  tb_load_config
+  tb_start_nonstatus_context prune
+  tb_acquire_lock
+  tb_preflight_restic
+  tb_prepare_env
+  tb_log info prune_start "$(jq -cn --argjson dry_run "$dry_json" '{dry_run:$dry_run}')" ""
+
+  if (( dry_run == 1 )); then
+    tb_set_phase prune_local_dry
+    rc=0
+    tb_forget local dry-run || rc=$?
+    if (( rc != 0 )); then
+      tb_prune_fail "$rc" "prune --dry-run: falló la simulación local: ${TB_LAST_RETENTION_ERR:-error desconocido}"
+    fi
+    printf '== Retención local (simulación, sin borrar) ==\n'
+    cat -- "$TB_WORK/forget_local_dry-run.out" || true
+
+    tb_set_phase prune_remote_dry
+    rc=0
+    tb_forget remote dry-run || rc=$?
+    if (( rc != 0 )); then
+      tb_prune_fail "$rc" "prune --dry-run: falló la simulación remota: ${TB_LAST_RETENTION_ERR:-error desconocido}"
+    fi
+    printf '== Retención remota (simulación, sin borrar) ==\n'
+    cat -- "$TB_WORK/forget_remote_dry-run.out" || true
+    tb_log info prune_dryrun_ok '{"dry_run":true}' ok
+    exit 0
+  fi
+
+  # Sin --dry-run: no se borra si hay pending o si los checks fallan.
+  if [[ -e $PENDING_FILE ]]; then
+    tb_fail 10 prune "hay una copia pendiente ($PENDING_FILE); ejecute 'tutoria-backup sync' antes de podar"
+  fi
+
+  tb_set_phase prune_check_local
+  out="$TB_WORK/prune_check_local.out"
+  rc=0
+  tb_run_restic_check "$LOCAL_REPO" full "$out" || rc=$?
+  if (( rc != 0 )); then
+    text=$(tb_tail_message "$out" 600)
+    tb_prune_fail "$rc" "prune: check local falló (no se borra nada): $text"
+  fi
+  tb_log info check_local_ok '{"mode":"read-data"}' ok
+
+  tb_set_phase prune_check_remote
+  out="$TB_WORK/prune_check_remote.out"
+  rc=0
+  tb_run_restic_check "$REMOTE_REPO" full "$out" || rc=$?
+  if (( rc != 0 )); then
+    text=$(tb_tail_message "$out" 600)
+    tb_prune_fail "$rc" "prune: check remoto falló (no se borra nada): $text"
+  fi
+  tb_log info check_remote_ok '{"mode":"read-data"}' ok
+
+  # Validación previa: simulamos ambas políticas antes de aplicar la primera.
+  tb_set_phase prune_local_dry
+  rc=0
+  tb_forget local dry-run || rc=$?
+  if (( rc != 0 )); then
+    tb_prune_fail "$rc" "prune: simulación local falló (no se inicia ninguna poda): ${TB_LAST_RETENTION_ERR:-error desconocido}"
+  fi
+  tb_set_phase prune_remote_dry
+  rc=0
+  tb_forget remote dry-run || rc=$?
+  if (( rc != 0 )); then
+    tb_prune_fail "$rc" "prune: simulación remota falló (no se inicia ninguna poda): ${TB_LAST_RETENTION_ERR:-error desconocido}"
+  fi
+
+  # Límite atómico: no hay transacción entre ambos repos. Si local termina y remoto
+  # falla, la poda local ya se aplicó y el reintento es idempotente; por eso se
+  # validan antes las dos políticas y los checks de ambos repos.
+  tb_set_phase prune_local
+  rc=0
+  tb_forget local apply || rc=$?
+  if (( rc != 0 )); then
+    tb_prune_fail "$rc" "prune: retención local falló; no se inicia la remota: ${TB_LAST_RETENTION_ERR:-error desconocido}"
+  fi
+  printf '== Retención local aplicada ==\n'
+  cat -- "$TB_WORK/forget_local_apply.out" || true
+
+  tb_set_phase prune_remote
+  rc=0
+  tb_forget remote apply || rc=$?
+  if (( rc != 0 )); then
+    tb_prune_fail "$rc" "prune: retención local aplicada, pero falló la remota: ${TB_LAST_RETENTION_ERR:-error desconocido}"
+  fi
+  printf '== Retención remota aplicada ==\n'
+  cat -- "$TB_WORK/forget_remote_apply.out" || true
+
+  if [[ -n ${PANEL_DIR:-} && -x $SCRIPT_DIR/tutoria-backup-panel-worker ]]; then
+    "$SCRIPT_DIR/tutoria-backup-panel-worker" refresh >/dev/null 2>&1 || true
+  fi
+  tb_log info prune_ok '{"result":"OK"}' ok
+  exit 0
+}
+
+# ---------------------------------------------------------------------------
+# Subcomando status
+# ---------------------------------------------------------------------------
+
+cmd_status() {
+  local json_mode=0 arg
+  while (( $# > 0 )); do
+    arg=$1
+    case $arg in
+      --json) json_mode=1; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) tb_usage_error "opción desconocida para status: $arg" ;;
+    esac
+  done
+
+  tb_load_config
+
+  local status_json="" pending=false
+  if [[ -f $STATUS_FILE ]]; then
+    status_json=$(jq -c . "$STATUS_FILE" 2>/dev/null || true)
+  fi
+  if [[ -f $PENDING_FILE ]]; then pending=true; fi
+
+  if (( json_mode == 1 )); then
+    if [[ -n $status_json ]]; then
+      jq -n --argjson s "$status_json" --argjson pending "$pending" '$s + {pending: $pending}'
+    else
+      jq -n --argjson pending "$pending" --arg status_file "$STATUS_FILE" \
+        '{schema_version:1,result:null,pending:$pending,status_file:$status_file,message:"sin status.json todavía"}'
+    fi
+    exit 0
+  fi
+
+  printf 'Tutoría UNAS · respaldo\n'
+  if [[ -z $status_json ]]; then
+    printf 'Resultado: (sin ejecuciones registradas)\n'
+    printf 'Archivo de estado: %s (no existe)\n' "$STATUS_FILE"
+  else
+    local result mode exit_code last_success snapshot snap_time started finished dur
+    result=$(printf '%s' "$status_json" | jq -r '.result // "?"')
+    mode=$(printf '%s' "$status_json" | jq -r '.mode // "?"')
+    exit_code=$(printf '%s' "$status_json" | jq -r '.exit_code // "?"')
+    last_success=$(printf '%s' "$status_json" | jq -r '.last_success_at // "nunca"')
+    snapshot=$(printf '%s' "$status_json" | jq -r '.snapshot_id // "-"')
+    snap_time=$(printf '%s' "$status_json" | jq -r '.snapshot_time // "-"')
+    started=$(printf '%s' "$status_json" | jq -r '.started_at // "-"')
+    finished=$(printf '%s' "$status_json" | jq -r '.finished_at // "-"')
+    dur=$(printf '%s' "$status_json" | jq -r '.duration_seconds // "-"')
+
+    printf 'Resultado: %s (modo %s, exit_code %s)\n' "$result" "$mode" "$exit_code"
+    printf 'Último éxito: %s\n' "$last_success"
+    printf 'Ejecución: %s → %s (%ss)\n' "$started" "$finished" "$dur"
+    printf 'Snapshot: %s (%s)\n' "$snapshot" "$snap_time"
+    printf 'run_id: %s\n' "$(printf '%s' "$status_json" | jq -r '.run_id // "-"')"
+    printf 'Pending: %s\n' "$(printf '%s' "$status_json" | jq -r 'if .pending == true then "sí" else "no" end')"
+    printf 'Validación: manifest=%s pg_restore=%s archives=%s check_local=%s check_remote=%s\n' \
+      "$(printf '%s' "$status_json" | jq -r 'if .validation.manifest_sha256 != null then "ok" else "-" end')" \
+      "$(printf '%s' "$status_json" | jq -r '.validation.pg_restore_list_ok // false')" \
+      "$(printf '%s' "$status_json" | jq -r '.validation.archives_ok // false')" \
+      "$(printf '%s' "$status_json" | jq -r '.validation.check_local_ok // false')" \
+      "$(printf '%s' "$status_json" | jq -r '.validation.check_remote_ok // false')"
+    printf 'Sizes: %s\n' "$(printf '%s' "$status_json" | jq -c '.sizes // {}')"
+    printf 'Cuota: %s\n' "$(printf '%s' "$status_json" | jq -c '.quota // {}')"
+    local err
+    err=$(printf '%s' "$status_json" | jq -r 'if .error == null then "" else (.error | "code=\(.code // "?") phase=\(.phase // "?") \(.message // "")") end')
+    if [[ -n $err ]]; then
+      printf 'Error: %s\n' "$err"
+    fi
+  fi
+
+  if [[ $pending == true ]]; then
+    local psid ptime
+    psid=$(jq -r '.snapshot_id // "?"' "$PENDING_FILE" 2>/dev/null || true)
+    ptime=$(jq -r '.timestamp // "?"' "$PENDING_FILE" 2>/dev/null || true)
+    printf 'PENDING_FILE: sí — snapshot %s (%s); ejecute tutoria-backup sync\n' "${psid:-?}" "${ptime:-?}"
+  else
+    printf 'PENDING_FILE: no\n'
+  fi
+  exit 0
+}
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+
+main() {
+  if (( $# == 0 )); then
+    usage >&2
+    exit "$TB_EXIT_CONFIG"
+  fi
+  local cmd=$1
+  shift
+  case $cmd in
+    run) cmd_run "$@" ;;
+    sync) cmd_sync "$@" ;;
+    prune) cmd_prune "$@" ;;
+    check) cmd_check "$@" ;;
+    status) cmd_status "$@" ;;
+    -h|--help|help) usage; exit 0 ;;
+    --version|-V) printf '%s %s\n' "$TB_PROG" "$TB_VERSION"; exit 0 ;;
+    *) printf '%s: subcomando desconocido: %s\n' "$TB_PROG" "$cmd" >&2; usage >&2; exit "$TB_EXIT_CONFIG" ;;
+  esac
+}
+
+main "$@"

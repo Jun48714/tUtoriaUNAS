@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Envuelve al restic real durante las pruebas: registra los argumentos de cada
+# invocación y permite simular fallos (p.ej. TB_TEST_RESTIC_FAIL_ON=forget).
+set -u
+real=${TB_TEST_RESTIC_REAL:?TB_TEST_RESTIC_REAL no definido}
+log=${TB_TEST_RESTIC_LOG:-/dev/null}
+printf 'restic %s\n' "$*" >> "$log" 2>/dev/null || true
+if [[ -n ${TB_TEST_RESTIC_FAIL_ON:-} ]]; then
+  IFS='|' read -r -a patterns <<< "$TB_TEST_RESTIC_FAIL_ON"
+  for p in "${patterns[@]}"; do
+    [[ -n $p ]] || continue
+    case " $* " in
+      *" $p "*)
+        printf 'restic(wrapper): fallo simulado al invocar "%s"\n' "$p" >&2
+        exit 1
+        ;;
+    esac
+  done
+fi
+exec -- "$real" "$@"

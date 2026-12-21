@@ -1,0 +1,12 @@
+[Unit]
+Description=Tutoría UNAS · reintento horario de copia remota y publicación de status
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=TUTORIA_BACKUP_CONFIG=%h/.config/tutoria-backup/backup.env
+ExecStart=%h/.local/lib/tutoria-backup/bin/tutoria-backup sync
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=20min

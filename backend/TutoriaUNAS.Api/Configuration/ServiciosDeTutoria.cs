@@ -24,6 +24,9 @@ public static class ServiciosDeTutoria
         services.AddScoped<ICalendarioService, CalendarioService>();
         services.AddSingleton<ImportacionesPendientes>();
         services.AddScoped<IImportadorPadronService, ImportadorPadronService>();
+        services.AddOptions<RespaldosOptions>().BindConfiguration(RespaldosOptions.SectionName);
+        services.AddScoped<IRespaldosRepositorio, RespaldosRepositorio>();
+        services.AddScoped<IRespaldosService, RespaldosService>();
         return services;
     }
 }

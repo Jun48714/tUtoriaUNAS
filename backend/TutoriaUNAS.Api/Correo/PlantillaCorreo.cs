@@ -150,7 +150,7 @@ public static class PlantillaCorreo
         if (m.Nota is not null)
             h.Append($"""<p style="margin:24px auto 0;max-width:420px;font-size:12.5px;line-height:1.6;color:#617868;text-align:center">{E(m.Nota)}</p>""");
         h.Append($"""
-              <p style="margin:20px 0 0;font-size:13.5px;line-height:1.5;color:#2f4437;text-align:center"><b style="color:#11261a">Coordinación de Tutoría · UNAS</b></p>
+              <p style="margin:20px 0 0;font-size:13.5px;line-height:1.55;color:#2f4437;text-align:center"><b style="color:#11261a">Coordinación de Tutoría · UNAS</b><br><span style="font-size:12px;color:#5b7363">Desarrollado por Bach. Junior Edinson Matias Bardales · FIIS</span></p>
             </td></tr>
             </table>
             </div>

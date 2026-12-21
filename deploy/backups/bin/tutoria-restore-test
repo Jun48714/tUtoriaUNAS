@@ -1,0 +1,1340 @@
+#!/usr/bin/env bash
+# tutoria-restore-test — prueba de restauración aislada del último snapshot remoto.
+#
+# Restaura el snapshot restic del repo remoto en staging temporal, verifica
+# manifest/SHA-256/gzip, carga database.dump en un PostgreSQL 17 efímero
+# (--network none), compara los conteos con manifest.database.counts, y levanta
+# una API efímera (misma imagen local tutoria-unas-api:latest) en una red bridge
+# --internal con las keys restauradas y un puerto local 127.0.0.1 efímero.
+# Comprueba /health/ready == 200, mide RTO y limpia todo con trap (EXIT/TERM/INT).
+#
+# No usa docker compose, no toca la base ni los contenedores de producción, no
+# usa sudo y no modifica el repositorio remoto. La configuración se lee en un
+# parser seguro (KEY=VALUE, sin source/eval); la contraseña de restic y el
+# rclone.conf no se imprimen nunca en logs ni reportes.
+#
+# Uso normal:  tutoria-restore-test            (último snapshot con tag tutoria)
+# Pruebas:     tutoria-restore-test --snapshot <id-o-prefijo-hex>
+# Documentación completa: --help. Procedimiento de timers/instalación: README
+# del proyecto (deploy/backups) y monitor/README.md.
+#
+set -Eeuo pipefail
+umask 077
+export LC_ALL=C
+
+SCRIPT_NAME="tutoria-restore-test"
+SCRIPT_VERSION="1.0.0"
+SCHEMA_VERSION=1
+
+# Timeouts fijos de operaciones de red (segundos). Los timeouts de PostgreSQL y
+# de la API son configurables con RESTORE_PG_TIMEOUT_SECONDS y
+# RESTORE_API_TIMEOUT_SECONDS.
+SNAPSHOT_TIMEOUT_SECONDS=300
+RESTORE_TIMEOUT_SECONDS=3600
+UPLOAD_TIMEOUT_SECONDS=300
+
+COUNTS_KEYS_JSON='["tables","rows","foreign_keys","indexes","views","functions","triggers","sequences"]'
+EXPECTED_FILES_JSON='["payload/database.dump","payload/globals.sql","payload/source.tar.gz","payload/keys.tar.gz","payload/caddy_data.tar.gz","payload/env"]'
+
+# Claves admitidas del backup.env. Además se acepta cualquier RESTORE_* (con
+# defaults en este script) y se ignoran las claves desconocidas. Nunca se hace
+# source/eval: sólo se leen líneas KEY=VALUE con nombres válidos.
+CONFIG_KEYS=" PROJECT_DIR COMPOSE_FILE COMPOSE_PROJECT DB_SERVICE DB_NAME DB_USER ENV_FILE KEYS_VOLUME CADDY_DATA_VOLUME VOLUME_HELPER_IMAGE LOCAL_REPO REMOTE_REPO REMOTE_REPORTS RCLONE_CONFIG RCLONE_REMOTE RESTIC_BIN RCLONE_BIN DOCKER_BIN RESTIC_PASSWORD_FILE RESTIC_CACHE_DIR STATE_DIR LOG_FILE LOCK_FILE PENDING_FILE STATUS_FILE RESTORE_STATUS_FILE MIN_FREE_MB MIN_FREE_MULTIPLIER MIN_FREE_MARGIN_MB UPLOAD_LIMIT SYNC_RETRIES RETRY_DELAY_SECONDS LOG_MAX_BYTES LOG_KEEP LOG_ROTATE_KEEP RETENTION_LOCAL_DAILY RETENTION_REMOTE_DAILY RETENTION_REMOTE_WEEKLY RETENTION_REMOTE_MONTHLY CHECK_READ_DATA_SUBSET RESTORE_LOCK_FILE RESTORE_LOG_FILE "
+
+declare -A CFG=()
+declare -A ENV_VALUES=()
+
+usage() {
+  cat <<'USAGE'
+tutoria-restore-test — prueba de restauración aislada de Tutoría UNAS
+
+Uso:
+  tutoria-restore-test [--snapshot ID] [--help]
+
+Sin argumentos: consulta el repositorio restic remoto y elige el snapshot más
+reciente por time, prefiriendo los que llevan el tag "tutoria" (si ninguno lo
+tiene, usa el más reciente). Con --snapshot ID (hex de 4-64 dígitos, prefijo
+admitido) usa ese snapshot; --help muestra esta ayuda y termina.
+
+Qué hace (siempre en recursos efímeros propios, nunca en producción):
+  1. Toma bloqueo no bloqueante en RESTORE_LOCK_FILE; si está ocupado sale 3.
+  2. Lista snapshots remotos con "restic snapshots --json" (rclone), restaura el
+     elegido a STATE_DIR/tmp/restore.XXXXXX (700) y verifica:
+     manifest.json; para cada files[] size y SHA-256; gzip -t de los .tar.gz.
+  3. Arranca un contenedor PostgreSQL propio (nombre tutoria-restore-db-<runid>,
+     --network none --rm, contraseña aleatoria) y ejecuta pg_restore --list y
+     pg_restore -U <DB_USER> -d <DB_NAME> --no-owner --no-privileges.
+  4. Mide los 8 conteos (tables, rows, foreign_keys, indexes, views, functions,
+     triggers, sequences) y los compara EXACTAMENTE con manifest.database.counts.
+  5. Crea una red bridge --internal propia (tutoria-restore-net-<runid>), conecta
+     la DB con alias "db", extrae payload/env y payload/keys.tar.gz (nunca se
+     imprimen), y levanta la API con RESTORE_API_IMAGE publicando sólo
+     127.0.0.1::8080. Espera /health/ready == 200 (RESTORE_API_TIMEOUT_SECONDS).
+  6. Limpia contenedores, red y staging con trap EXIT/TERM/INT, verifica la
+     limpieza y publica restore-status.json local y en REMOTE_REPORTS.
+  No aplica globals.sql: el contenedor usa DB_USER como superusuario y
+  pg_restore va con --no-owner --no-privileges; globals.sql se verifica por hash
+  pero no se ejecuta. No ejecuta migraciones ni docker compose.
+
+Códigos de salida:
+  0   OK: restauración, conteos y /health/ready correctos y reporte publicado.
+  1   Fallo interno inesperado o limpieza no verificada (no es resultado de negocio).
+  2   Configuración/argumentos/dependencias inválidos (no se escribe status).
+  3   Otra ejecución tiene el bloqueo (no se escribe status ni se toca nada).
+  7   Error remoto/descarga/snapshot inexistente, o publicación del reporte falló
+      después de una prueba OK (en ese caso el status local queda FAIL exit 7).
+  8   Autenticación fallida (contraseña restic o credenciales rclone/Google).
+  9   Integridad: manifest/SHA-256/tamaño/gzip o conteos no coinciden.
+  11  Error al restaurar PostgreSQL efímero (imagen/arranque/pg_restore).
+  12  API efímera no saludable (imagen ausente, red, keys/env, /health/ready).
+
+Tiempos (segundos, medidos con reloj UTC; RTO según la definición siguiente):
+  rto_seconds             Desde el inicio real de la prueba (RUN_START_MS, antes
+                          de leer la config) hasta que /health/ready devuelve 200.
+  total_seconds           Desde RUN_START_MS hasta terminar la limpieza (se copia
+                          también en duration_seconds).
+  steps.download_restore_seconds  Desde antes de restic snapshots hasta fin de restic restore.
+  steps.integrity_seconds         Verificación manifest/SHA-256/gzip.
+  steps.db_restore_seconds        Desde antes de docker run de PostgreSQL hasta fin de pg_restore.
+  steps.counts_seconds            Consulta y comparación de conteos.
+  steps.api_ready_seconds         Desde antes de crear la red interna hasta /health/ready 200.
+  rto_seconds y total_seconds también se repiten dentro de steps.
+
+Configuración:
+  Archivo: TUTORIA_BACKUP_CONFIG o $HOME/.config/tutoria-backup/backup.env.
+  Parser propio seguro (KEY=VALUE, lista blanca; sin source/eval). Claves que usa
+  este script: STATE_DIR (default $HOME/.local/state/tutoria-backup),
+  REMOTE_REPO (default rclone:$RCLONE_REMOTE:UNAS-TUTORIA-BACKUPS/production/restic),
+  REMOTE_REPORTS (default $RCLONE_REMOTE:UNAS-TUTORIA-BACKUPS/production/reports;
+  se acepta prefijo "rclone:"), RCLONE_CONFIG, RCLONE_REMOTE, RESTIC_BIN,
+  RCLONE_BIN, DOCKER_BIN, RESTIC_PASSWORD_FILE (default
+  $HOME/.config/tutoria-backup/restic-password), DB_NAME, DB_USER,
+  RESTORE_STATUS_FILE (default $STATE_DIR/restore-status.json),
+  RESTORE_LOCK_FILE (default $STATE_DIR/restore-test.lock),
+  RESTORE_LOG_FILE (default $STATE_DIR/restore-test.log), LOG_MAX_BYTES
+  (default 5242880), LOG_ROTATE_KEEP (default 3), SYNC_RETRIES (intentos
+  totales de rclone copyto; 1 = sin reintentos; default 3), RETRY_DELAY_SECONDS
+  (default 10; backoff exponencial con tope 300 s),
+  RESTORE_POSTGRES_IMAGE (default postgres:17-alpine), RESTORE_API_IMAGE
+  (default tutoria-unas-api:latest), RESTORE_API_TIMEOUT_SECONDS (default 120),
+  RESTORE_PG_TIMEOUT_SECONDS (default 60).
+  Las rutas locales deben ser absolutas; los binarios se resuelven a ruta
+  absoluta. Sin argumentos posicionales; uso sin sudo (Docker rootless del
+  usuario). Requiere en PATH: jq, flock, sha256sum, gzip, tar, curl, awk, stat,
+  mktemp, date, timeout, head, find, grep, tr, cut, dirname, tail y coreutils.
+
+Reporte: RESTORE_STATUS_FILE (schema_version 1) y copia remota
+REMOTE_REPORTS/restore-status.json (rclone copyto con reintentos). En fallos se
+escribe y se intenta subir también. No contiene secretos ni datos personales;
+last_success_at conserva el último éxito previo si la ejecución falla.
+USAGE
+}
+
+die_config() {
+  printf '%s: error de configuración: %s\n' "$SCRIPT_NAME" "$*" >&2
+  exit 2
+}
+
+die_usage() {
+  printf '%s: %s\n' "$SCRIPT_NAME" "$*" >&2
+  printf "Pruebe '%s --help'.\n" "$SCRIPT_NAME" >&2
+  exit 2
+}
+
+now_ms() {
+  # Milisegundos UTC. EPOCHREALTIME (Bash >= 5) evita diferencias entre coreutils:
+  # en algunos date(1), "%3N" imprime los 9 dígitos de nanosegundos.
+  local t="${EPOCHREALTIME:-}" s="" f="" ns=""
+  if [[ "$t" =~ ^([0-9]+)[.,]([0-9]+)$ ]]; then
+    s="${BASH_REMATCH[1]}"
+    f="${BASH_REMATCH[2]}000"
+    printf '%s' "$((10#$s * 1000 + 10#${f:0:3}))"
+    return 0
+  fi
+  ns="$(date +%s%N 2>/dev/null || true)"
+  if [[ "$ns" =~ ^[0-9]{19}$ ]]; then
+    printf '%s' "$((10#${ns:0:13}))"
+    return 0
+  fi
+  printf '%s' "$(( $(date +%s 2>/dev/null || printf '0') * 1000 ))"
+}
+
+iso_utc() { date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf ''; }
+
+seconds_between() {
+  awk -v a="$1" -v b="$2" 'BEGIN { if (b < a) b = a; printf "%.2f", (b - a) / 1000 }'
+}
+
+step_seconds() {
+  if [[ -n "$1" && -n "$2" ]]; then seconds_between "$1" "$2"; else printf '0.00'; fi
+}
+
+short_text() {
+  local s="$1" n="${2:-500}"
+  s="${s//$'\r'/ }"
+  s="${s//$'\n'/ }"
+  s="${s//$'\t'/ }"
+  if (( ${#s} > n )); then s="${s:0:n}"; fi
+  printf '%s' "$s"
+}
+
+short_file() {
+  local f="$1" n="${2:-500}" s=""
+  if [[ -r "$f" ]]; then s="$(tail -c 2000 "$f" 2>/dev/null || true)"; fi
+  short_text "$s" "$n"
+}
+
+log_event() {
+  local level="$1" event="$2" message="$3" extra="${4:-}" ts="" line=""
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)"
+  if [[ -n "$extra" ]]; then
+    line="$(jq -cn --arg ts "$ts" --arg level "$level" --arg event "$event" --arg message "$message" --argjson extra "$extra" '{ts:$ts, level:$level, event:$event, message:$message} + $extra' 2>/dev/null || true)"
+  else
+    line="$(jq -cn --arg ts "$ts" --arg level "$level" --arg event "$event" --arg message "$message" '{ts:$ts, level:$level, event:$event, message:$message}' 2>/dev/null || true)"
+  fi
+  if [[ -z "$line" ]]; then
+    printf '{"ts":"%s","level":"%s","event":"%s","message":"evento de log"}\n' "$ts" "$level" "$event"
+    return 0
+  fi
+  if [[ -n "${RESTORE_LOG_FILE:-}" ]]; then
+    printf '%s\n' "$line" >> "$RESTORE_LOG_FILE" 2>/dev/null || true
+  fi
+  printf '%s\n' "$line" >&2 || true
+}
+
+parse_env_value() {
+  local raw="$1"
+  raw="${raw%$'\r'}"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  if (( ${#raw} >= 2 )); then
+    if [[ "${raw:0:1}" == "'" && "${raw: -1}" == "'" ]]; then
+      raw="${raw:1:${#raw}-2}"
+      printf '%s' "$raw"
+      return 0
+    fi
+    if [[ "${raw:0:1}" == '"' && "${raw: -1}" == '"' ]]; then
+      raw="${raw:1:${#raw}-2}"
+      raw="${raw//\\\"/\"}"
+      raw="${raw//\\\\/\\}"
+      printf '%s' "$raw"
+      return 0
+    fi
+  fi
+  raw="${raw%%[[:space:]]#*}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  printf '%s' "$raw"
+}
+
+load_config_file() {
+  local path="$CONFIG_PATH" line key raw val lineno=0
+  [[ -f "$path" && -r "$path" ]] || die_config "no se puede leer la configuración: $path (use TUTORIA_BACKUP_CONFIG o cree el archivo)"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    lineno=$((lineno + 1))
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ ^[[:space:]]*export[[:space:]]+(.+)$ ]]; then
+      line="${BASH_REMATCH[1]}"
+    fi
+    if [[ ! "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      die_config "línea $lineno de $path no tiene formato CLAVE=VALOR"
+    fi
+    key="${BASH_REMATCH[1]}"
+    raw="${BASH_REMATCH[2]}"
+    if [[ "$key" != RESTORE_* && "$CONFIG_KEYS" != *" $key "* ]]; then
+      continue
+    fi
+    val="$(parse_env_value "$raw")"
+    CFG["$key"]="$val"
+  done < "$path"
+}
+
+assign_bin() {
+  local name="$1" fallback="$2" configured="${CFG[$1]:-}" candidate="" resolved=""
+  if [[ -n "$configured" ]]; then
+    if [[ "$configured" == */* ]]; then
+      [[ "$configured" == /* ]] || die_config "$name debe ser una ruta absoluta: $configured"
+      [[ -x "$configured" ]] || die_config "no existe o no es ejecutable $name=$configured"
+      resolved="$configured"
+    else
+      resolved="$(command -v "$configured" 2>/dev/null || true)"
+      [[ -n "$resolved" ]] || die_config "no se encontró '$configured' ($name) en PATH"
+    fi
+  else
+    candidate="${HOME}/.local/bin/${fallback}"
+    if [[ -x "$candidate" ]]; then
+      resolved="$candidate"
+    else
+      resolved="$(command -v "$fallback" 2>/dev/null || true)"
+    fi
+    [[ -n "$resolved" ]] || die_config "no se encontró $fallback; instálelo en $candidate o defina $name"
+  fi
+  printf -v "$name" '%s' "$resolved"
+}
+
+validate_config() {
+  local key path parent cmd
+  DB_NAME="${CFG[DB_NAME]:-tutoria_unas}"
+  DB_USER="${CFG[DB_USER]:-tutoria_app}"
+  [[ "$DB_NAME" =~ ^[A-Za-z_][A-Za-z0-9_]{0,62}$ ]] || die_config "DB_NAME inválido: $DB_NAME"
+  [[ "$DB_USER" =~ ^[A-Za-z_][A-Za-z0-9_]{0,62}$ ]] || die_config "DB_USER inválido: $DB_USER"
+
+  RCLONE_REMOTE="${CFG[RCLONE_REMOTE]:-gdrive}"
+  REMOTE_REPO="${CFG[REMOTE_REPO]:-}"
+  [[ -n "$REMOTE_REPO" ]] || REMOTE_REPO="rclone:${RCLONE_REMOTE}:UNAS-TUTORIA-BACKUPS/production/restic"
+  REMOTE_REPORTS="${CFG[REMOTE_REPORTS]:-${RCLONE_REMOTE}:UNAS-TUTORIA-BACKUPS/production/reports}"
+  REMOTE_REPORTS="${REMOTE_REPORTS%/}"
+  [[ -n "$REMOTE_REPORTS" ]] || die_config "REMOTE_REPORTS está vacío"
+  REMOTE_REPORTS_CLI="${REMOTE_REPORTS#rclone:}"
+  [[ -n "$REMOTE_REPORTS_CLI" ]] || die_config "REMOTE_REPORTS no es válido: $REMOTE_REPORTS"
+  REMOTE_REPORT_TARGET="${REMOTE_REPORTS_CLI}/restore-status.json"
+  [[ -n "$REMOTE_REPO" ]] || die_config "REMOTE_REPO está vacío"
+
+  STATE_DIR="${CFG[STATE_DIR]:-$HOME/.local/state/tutoria-backup}"
+  [[ "$STATE_DIR" == /* ]] || die_config "STATE_DIR debe ser una ruta absoluta: $STATE_DIR"
+  mkdir -p "$STATE_DIR" "$STATE_DIR/tmp" 2>/dev/null || die_config "no se pudo crear STATE_DIR=$STATE_DIR"
+  chmod 700 "$STATE_DIR" "$STATE_DIR/tmp" 2>/dev/null || true
+  [[ -w "$STATE_DIR" && -w "$STATE_DIR/tmp" ]] || die_config "STATE_DIR no es escribible: $STATE_DIR"
+
+  RESTORE_STATUS_FILE="${CFG[RESTORE_STATUS_FILE]:-${STATE_DIR}/restore-status.json}"
+  RESTORE_LOCK_FILE="${CFG[RESTORE_LOCK_FILE]:-${STATE_DIR}/restore-test.lock}"
+  RESTORE_LOG_FILE="${CFG[RESTORE_LOG_FILE]:-${STATE_DIR}/restore-test.log}"
+  for key in RESTORE_STATUS_FILE RESTORE_LOCK_FILE RESTORE_LOG_FILE; do
+    path="${!key}"
+    [[ "$path" == /* ]] || die_config "$key debe ser una ruta absoluta: $path"
+    parent="$(dirname "$path")"
+    mkdir -p "$parent" 2>/dev/null || die_config "no se pudo crear el directorio de $key: $parent"
+    [[ ! -d "$path" ]] || die_config "$key apunta a un directorio: $path"
+    [[ -w "$parent" ]] || die_config "el directorio de $key no es escribible: $parent"
+  done
+
+  RCLONE_CONFIG="${CFG[RCLONE_CONFIG]:-$HOME/.config/rclone/rclone.conf}"
+  [[ "$RCLONE_CONFIG" == /* ]] || die_config "RCLONE_CONFIG debe ser una ruta absoluta: $RCLONE_CONFIG"
+  [[ -f "$RCLONE_CONFIG" && -r "$RCLONE_CONFIG" ]] || die_config "no se puede leer RCLONE_CONFIG=$RCLONE_CONFIG"
+  RESTIC_PASSWORD_FILE="${CFG[RESTIC_PASSWORD_FILE]:-$HOME/.config/tutoria-backup/restic-password}"
+  [[ "$RESTIC_PASSWORD_FILE" == /* ]] || die_config "RESTIC_PASSWORD_FILE debe ser una ruta absoluta: $RESTIC_PASSWORD_FILE"
+  [[ -f "$RESTIC_PASSWORD_FILE" && -r "$RESTIC_PASSWORD_FILE" && -s "$RESTIC_PASSWORD_FILE" ]] || die_config "no se puede leer RESTIC_PASSWORD_FILE (falta, vacío o sin permisos): $RESTIC_PASSWORD_FILE"
+
+  RESTORE_API_TIMEOUT_SECONDS="${CFG[RESTORE_API_TIMEOUT_SECONDS]:-120}"
+  RESTORE_PG_TIMEOUT_SECONDS="${CFG[RESTORE_PG_TIMEOUT_SECONDS]:-60}"
+  SYNC_RETRIES="${CFG[SYNC_RETRIES]:-3}"
+  RETRY_DELAY_SECONDS="${CFG[RETRY_DELAY_SECONDS]:-10}"
+  LOG_MAX_BYTES="${CFG[LOG_MAX_BYTES]:-5242880}"
+  LOG_ROTATE_KEEP="${CFG[LOG_ROTATE_KEEP]:-3}"
+  [[ "$RESTORE_API_TIMEOUT_SECONDS" =~ ^[1-9][0-9]{0,5}$ ]] || die_config "RESTORE_API_TIMEOUT_SECONDS inválido: $RESTORE_API_TIMEOUT_SECONDS"
+  [[ "$RESTORE_PG_TIMEOUT_SECONDS" =~ ^[1-9][0-9]{0,3}$ ]] || die_config "RESTORE_PG_TIMEOUT_SECONDS inválido: $RESTORE_PG_TIMEOUT_SECONDS"
+  [[ "$SYNC_RETRIES" =~ ^[1-9][0-9]{0,2}$ ]] || die_config "SYNC_RETRIES inválido (debe ser >= 1): $SYNC_RETRIES"
+  [[ "$RETRY_DELAY_SECONDS" =~ ^[0-9]{1,3}$ ]] || die_config "RETRY_DELAY_SECONDS inválido: $RETRY_DELAY_SECONDS"
+  [[ "$LOG_MAX_BYTES" =~ ^[1-9][0-9]{0,11}$ ]] || die_config "LOG_MAX_BYTES inválido: $LOG_MAX_BYTES"
+  [[ "$LOG_ROTATE_KEEP" =~ ^[1-9][0-9]?$ ]] || die_config "LOG_ROTATE_KEEP inválido: $LOG_ROTATE_KEEP"
+
+  RESTORE_POSTGRES_IMAGE="${CFG[RESTORE_POSTGRES_IMAGE]:-postgres:17-alpine}"
+  RESTORE_API_IMAGE="${CFG[RESTORE_API_IMAGE]:-tutoria-unas-api:latest}"
+  [[ "$RESTORE_POSTGRES_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9._/:@-]*$ ]] || die_config "RESTORE_POSTGRES_IMAGE inválido: $RESTORE_POSTGRES_IMAGE"
+  [[ "$RESTORE_API_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9._/:@-]*$ ]] || die_config "RESTORE_API_IMAGE inválido: $RESTORE_API_IMAGE"
+
+  assign_bin RESTIC_BIN restic
+  assign_bin RCLONE_BIN rclone
+  assign_bin DOCKER_BIN docker
+
+  for cmd in jq flock sha256sum gzip tar curl awk stat mktemp date timeout head find grep tr cut dirname tail; do
+    command -v "$cmd" >/dev/null 2>&1 || die_config "falta una dependencia requerida: $cmd"
+  done
+
+  TOOL_PATH="$(dirname "$RCLONE_BIN"):$(dirname "$RESTIC_BIN"):$PATH"
+}
+
+acquire_lock() {
+  if ! : >> "$RESTORE_LOCK_FILE" 2>/dev/null; then
+    printf '%s: no se pudo abrir el lock %s\n' "$SCRIPT_NAME" "$RESTORE_LOCK_FILE" >&2
+    exit 2
+  fi
+  exec 9>>"$RESTORE_LOCK_FILE"
+  if ! flock -n 9; then
+    printf '%s: otra prueba de restauración está en curso (lock ocupado: %s); no se modificó nada.\n' "$SCRIPT_NAME" "$RESTORE_LOCK_FILE" >&2
+    exit 3
+  fi
+}
+
+init_runtime_state() {
+  STAGING_DIR=""
+  RESTORE_ROOT=""
+  RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  HOSTNAME_VALUE="$(hostname 2>/dev/null | tr -d '\r\n\t' | cut -c1-100 || true)"
+  [[ -n "$HOSTNAME_VALUE" ]] || HOSTNAME_VALUE="${HOSTNAME:-desconocido}"
+  SNAPSHOT_ID=""
+  SNAPSHOT_PATH=""
+  SNAPSHOT_TIME=""
+  MANIFEST_SHA256=""
+  FILES_VERIFIED=0
+  SHA_OK=false
+  COUNTS_EXPECTED_JSON="null"
+  COUNTS_ACTUAL_JSON="null"
+  COUNTS_MATCH=false
+  COUNTS_DIFF_JSON="null"
+  DL_START_MS=""
+  DL_END_MS=""
+  INTEGRITY_START_MS=""
+  INTEGRITY_END_MS=""
+  DB_START_MS=""
+  DB_END_MS=""
+  COUNTS_START_MS=""
+  COUNTS_END_MS=""
+  API_START_MS=""
+  API_READY_MS=""
+  HEALTH_HTTP_STATUS="null"
+  HEALTH_BODY_PREVIEW=""
+  HEALTH_OK=false
+  DB_CONTAINER=""
+  API_CONTAINER=""
+  NETWORK_NAME=""
+  DB_CONTAINER_CREATED=0
+  API_CONTAINER_CREATED=0
+  NETWORK_CREATED=0
+  CLEANUP_OK=true
+  CLEANUP_DB_REMOVED=true
+  CLEANUP_API_REMOVED=true
+  CLEANUP_NETWORK_REMOVED=true
+  CLEANUP_STAGING_REMOVED=true
+  CLEANUP_ERRORS_JSON="[]"
+  ERROR_CODE=""
+  ERROR_PHASE=""
+  ERROR_MESSAGE=""
+  PREV_LAST_SUCCESS_AT=""
+  FINISHED_MS=""
+  FINISHED_EPOCH=""
+  FINISHED_AT=""
+  UPLOAD_OK=false
+  UPLOAD_ATTEMPTS=0
+  UPLOAD_ERROR=""
+  DB_PASSWORD=""
+}
+
+fail() {
+  local code="$1" phase="$2" msg="${3:-}"
+  ERROR_CODE="$code"
+  ERROR_PHASE="$phase"
+  ERROR_MESSAGE="${msg:0:1200}"
+  local extra=""
+  extra="$(jq -cn --arg code "$code" --arg phase "$phase" '{code:$code, phase:$phase}' 2>/dev/null || true)"
+  log_event "error" "fail" "$ERROR_MESSAGE" "$extra"
+  exit "$code"
+}
+
+rotate_log_if_needed() {
+  local size=0 i
+  if [[ -f "$RESTORE_LOG_FILE" ]]; then
+    size="$(stat -c %s "$RESTORE_LOG_FILE" 2>/dev/null || printf '0')"
+  fi
+  [[ "$size" =~ ^[0-9]+$ ]] || size=0
+  if (( size <= LOG_MAX_BYTES )); then
+    chmod 600 "$RESTORE_LOG_FILE" 2>/dev/null || true
+    return 0
+  fi
+  for (( i = LOG_ROTATE_KEEP - 1; i >= 1; i-- )); do
+    if [[ -f "${RESTORE_LOG_FILE}.${i}" ]]; then
+      mv -f "${RESTORE_LOG_FILE}.${i}" "${RESTORE_LOG_FILE}.${i+1}" 2>/dev/null || true
+    fi
+  done
+  mv -f "$RESTORE_LOG_FILE" "${RESTORE_LOG_FILE}.1" 2>/dev/null || true
+  : >> "$RESTORE_LOG_FILE" 2>/dev/null || true
+  chmod 600 "$RESTORE_LOG_FILE" 2>/dev/null || true
+}
+
+load_previous_last_success() {
+  local prev="" had_file=0
+  if [[ -f "$RESTORE_STATUS_FILE" && -r "$RESTORE_STATUS_FILE" ]]; then
+    had_file=1
+    prev="$(jq -r 'if type == "object" and (.last_success_at | type) == "string" then .last_success_at else "" end' "$RESTORE_STATUS_FILE" 2>/dev/null || true)"
+  fi
+  PREV_LAST_SUCCESS_AT="$prev"
+  if (( had_file == 1 )) && [[ -z "$prev" ]]; then
+    log_event "warn" "previous_status" "El restore-status.json anterior no contiene last_success_at legible; se conservará vacío."
+  fi
+}
+
+cleanup_add_error() {
+  CLEANUP_OK=false
+  CLEANUP_ERRORS_JSON="$(jq -cn --argjson a "$CLEANUP_ERRORS_JSON" --arg e "$1" '$a + [$e]' 2>/dev/null || printf '["error de limpieza"]')"
+}
+
+cleanup_resources() {
+  local rm_out=""
+  CLEANUP_OK=true
+  CLEANUP_DB_REMOVED=true
+  CLEANUP_API_REMOVED=true
+  CLEANUP_NETWORK_REMOVED=true
+  CLEANUP_STAGING_REMOVED=true
+  CLEANUP_ERRORS_JSON="[]"
+
+  if [[ "$API_CONTAINER_CREATED" == "1" && -n "$API_CONTAINER" ]]; then
+    if rm_out="$("$DOCKER_BIN" rm -f "$API_CONTAINER" 2>&1)"; then
+      :
+    else
+      if "$DOCKER_BIN" container inspect "$API_CONTAINER" >/dev/null 2>&1; then
+        CLEANUP_API_REMOVED=false
+        cleanup_add_error "No se pudo eliminar el contenedor API $API_CONTAINER: $(short_text "$rm_out" 200)"
+      fi
+    fi
+  fi
+
+  if [[ "$DB_CONTAINER_CREATED" == "1" && -n "$DB_CONTAINER" ]]; then
+    if rm_out="$("$DOCKER_BIN" rm -f "$DB_CONTAINER" 2>&1)"; then
+      :
+    else
+      if "$DOCKER_BIN" container inspect "$DB_CONTAINER" >/dev/null 2>&1; then
+        CLEANUP_DB_REMOVED=false
+        cleanup_add_error "No se pudo eliminar el contenedor PostgreSQL $DB_CONTAINER: $(short_text "$rm_out" 200)"
+      fi
+    fi
+  fi
+
+  if [[ "$NETWORK_CREATED" == "1" && -n "$NETWORK_NAME" ]]; then
+    if rm_out="$("$DOCKER_BIN" network rm "$NETWORK_NAME" 2>&1)"; then
+      :
+    else
+      if "$DOCKER_BIN" network inspect "$NETWORK_NAME" >/dev/null 2>&1; then
+        CLEANUP_NETWORK_REMOVED=false
+        cleanup_add_error "No se pudo eliminar la red $NETWORK_NAME: $(short_text "$rm_out" 200)"
+      fi
+    fi
+  fi
+
+  if [[ -n "$STAGING_DIR" ]]; then
+    case "$STAGING_DIR" in
+      "$STATE_DIR"/tmp/restore.*) : ;;
+      *)
+        CLEANUP_STAGING_REMOVED=false
+        cleanup_add_error "Ruta de staging inesperada; no se elimina: $STAGING_DIR"
+        ;;
+    esac
+    if [[ "$CLEANUP_STAGING_REMOVED" == "true" ]]; then
+      rm -rf -- "$STAGING_DIR" 2>/dev/null || true
+      if [[ -e "$STAGING_DIR" || -L "$STAGING_DIR" ]]; then
+        CLEANUP_STAGING_REMOVED=false
+        cleanup_add_error "No se pudo eliminar el staging $STAGING_DIR"
+      fi
+    fi
+  fi
+  return 0
+}
+
+write_status_json() {
+  local rc="$1" json="" tmp="" parent=""
+  if ! json="$(build_status_json "$rc")" || [[ -z "$json" ]]; then
+    log_event "error" "status" "No se pudo construir el JSON de restore-status"
+    return 1
+  fi
+  parent="$(dirname "$RESTORE_STATUS_FILE")"
+  mkdir -p "$parent" 2>/dev/null || true
+  if ! tmp="$(mktemp "${RESTORE_STATUS_FILE}.tmp.XXXXXX" 2>/dev/null)"; then
+    log_event "error" "status" "No se pudo crear archivo temporal para $RESTORE_STATUS_FILE"
+    return 1
+  fi
+  if ! printf '%s\n' "$json" > "$tmp" 2>/dev/null; then
+    rm -f "$tmp" 2>/dev/null || true
+    log_event "error" "status" "No se pudo escribir el temporal de $RESTORE_STATUS_FILE"
+    return 1
+  fi
+  chmod 600 "$tmp" 2>/dev/null || true
+  if ! mv -f "$tmp" "$RESTORE_STATUS_FILE" 2>/dev/null; then
+    rm -f "$tmp" 2>/dev/null || true
+    log_event "error" "status" "No se pudo mover el temporal a $RESTORE_STATUS_FILE"
+    return 1
+  fi
+  return 0
+}
+
+upload_status_report() {
+  local total=0 attempt=1 out="" rc=0 target="$REMOTE_REPORT_TARGET"
+  local delay="$RETRY_DELAY_SECONDS"
+  total=$SYNC_RETRIES
+  if (( total < 1 )); then total=1; fi
+  while (( attempt <= total )); do
+    UPLOAD_ATTEMPTS=$((UPLOAD_ATTEMPTS + 1))
+    if out="$(env RCLONE_CONFIG="$RCLONE_CONFIG" PATH="$TOOL_PATH" timeout "$UPLOAD_TIMEOUT_SECONDS" "$RCLONE_BIN" copyto "$RESTORE_STATUS_FILE" "$target" 2>&1)"; then
+      rc=0
+    else
+      rc=$?
+    fi
+    if (( rc == 0 )); then
+      UPLOAD_OK=true
+      UPLOAD_ERROR=""
+      log_event "info" "report_upload" "restore-status.json publicado en Drive" "$(jq -cn --arg target "$target" --argjson attempts "$UPLOAD_ATTEMPTS" '{target:$target, attempts:$attempts}' 2>/dev/null || true)"
+      return 0
+    fi
+    UPLOAD_OK=false
+    UPLOAD_ERROR="$(short_text "$out" 300)"
+    log_event "error" "report_upload" "rclone copyto falló (intento $attempt de $total, código $rc)" "$(jq -cn --arg target "$target" --argjson attempt "$attempt" --argjson total "$total" --arg error "$UPLOAD_ERROR" '{target:$target, attempt:$attempt, total:$total, error:$error}' 2>/dev/null || true)"
+    if (( attempt < total )); then
+      if (( delay > 0 )); then sleep "$delay"; fi
+      delay=$(( delay * 2 ))
+      if (( delay > 300 )); then delay=300; fi
+    fi
+    attempt=$((attempt + 1))
+  done
+  return 1
+}
+
+build_status_json() {
+  local rc="$1" result="FAIL" effective_last_success="" error_code="" error_phase="" error_message=""
+  local rto_json="null" total_seconds="" step_dl="" step_integrity="" step_db="" step_counts="" step_api=""
+  local db_removed_json="false" api_removed_json="false" network_removed_json="false" staging_removed_json="false"
+  local upload_error_json="null"
+  if (( rc == 0 )); then result="OK"; fi
+  if (( rc == 0 )); then effective_last_success="$FINISHED_AT"; else effective_last_success="$PREV_LAST_SUCCESS_AT"; fi
+  if (( rc != 0 )); then
+    error_code="${ERROR_CODE:-$rc}"
+    error_phase="${ERROR_PHASE:-unexpected}"
+    error_message="${ERROR_MESSAGE:-Fallo inesperado (código $rc)}"
+    [[ "$error_code" =~ ^[0-9]+$ ]] || error_code="$rc"
+  fi
+  total_seconds="$(seconds_between "$RUN_START_MS" "$FINISHED_MS")"
+  step_dl="$(step_seconds "$DL_START_MS" "$DL_END_MS")"
+  step_integrity="$(step_seconds "$INTEGRITY_START_MS" "$INTEGRITY_END_MS")"
+  step_db="$(step_seconds "$DB_START_MS" "$DB_END_MS")"
+  step_counts="$(step_seconds "$COUNTS_START_MS" "$COUNTS_END_MS")"
+  step_api="$(step_seconds "$API_START_MS" "$API_READY_MS")"
+  if [[ -n "$API_READY_MS" ]]; then rto_json="$(seconds_between "$RUN_START_MS" "$API_READY_MS")"; fi
+  if [[ "$CLEANUP_DB_REMOVED" == "true" ]]; then db_removed_json="true"; fi
+  if [[ "$CLEANUP_API_REMOVED" == "true" ]]; then api_removed_json="true"; fi
+  if [[ "$CLEANUP_NETWORK_REMOVED" == "true" ]]; then network_removed_json="true"; fi
+  if [[ "$CLEANUP_STAGING_REMOVED" == "true" ]]; then staging_removed_json="true"; fi
+  if [[ -n "${UPLOAD_ERROR:-}" ]]; then
+    upload_error_json="$(jq -cn --arg e "$UPLOAD_ERROR" '$e' 2>/dev/null || printf 'null')"
+  fi
+  jq -n \
+    --argjson schema_version "$SCHEMA_VERSION" \
+    --arg script "$SCRIPT_NAME" \
+    --arg script_version "$SCRIPT_VERSION" \
+    --arg run_id "$RUN_ID" \
+    --arg hostname "$HOSTNAME_VALUE" \
+    --arg started_at "$STARTED_AT" \
+    --arg finished_at "$FINISHED_AT" \
+    --argjson started_epoch "$RUN_START_EPOCH" \
+    --argjson finished_epoch "${FINISHED_EPOCH:-0}" \
+    --argjson duration_seconds "$total_seconds" \
+    --argjson total_seconds "$total_seconds" \
+    --arg result "$result" \
+    --argjson exit_code "$rc" \
+    --arg snapshot_id "$SNAPSHOT_ID" \
+    --arg snapshot_time "$SNAPSHOT_TIME" \
+    --arg manifest_sha256 "$MANIFEST_SHA256" \
+    --argjson files_verified "$FILES_VERIFIED" \
+    --argjson sha_ok "$SHA_OK" \
+    --argjson counts_expected "$COUNTS_EXPECTED_JSON" \
+    --argjson counts_actual "$COUNTS_ACTUAL_JSON" \
+    --argjson counts_match "$COUNTS_MATCH" \
+    --argjson counts_diff "$COUNTS_DIFF_JSON" \
+    --argjson rto_seconds "$rto_json" \
+    --argjson health_http "$HEALTH_HTTP_STATUS" \
+    --arg health_body "$HEALTH_BODY_PREVIEW" \
+    --argjson health_ok "$HEALTH_OK" \
+    --argjson step_dl "$step_dl" \
+    --argjson step_integrity "$step_integrity" \
+    --argjson step_db "$step_db" \
+    --argjson step_counts "$step_counts" \
+    --argjson step_api "$step_api" \
+    --argjson rto_steps "$rto_json" \
+    --argjson total_steps "$total_seconds" \
+    --argjson cleanup_ok "$CLEANUP_OK" \
+    --argjson db_removed "$db_removed_json" \
+    --argjson api_removed "$api_removed_json" \
+    --argjson network_removed "$network_removed_json" \
+    --argjson staging_removed "$staging_removed_json" \
+    --argjson cleanup_errors "$CLEANUP_ERRORS_JSON" \
+    --argjson upload_ok "$UPLOAD_OK" \
+    --argjson upload_attempts "$UPLOAD_ATTEMPTS" \
+    --argjson upload_error "$upload_error_json" \
+    --arg last_success "$effective_last_success" \
+    --arg error_code "$error_code" \
+    --arg error_phase "$error_phase" \
+    --arg error_message "$error_message" \
+    '
+    {
+      schema_version: $schema_version,
+      script: $script,
+      script_version: $script_version,
+      run_id: $run_id,
+      hostname: $hostname,
+      started_at: $started_at,
+      finished_at: $finished_at,
+      started_epoch: $started_epoch,
+      finished_epoch: $finished_epoch,
+      duration_seconds: $duration_seconds,
+      total_seconds: $total_seconds,
+      result: $result,
+      exit_code: $exit_code,
+      snapshot_id: (if $snapshot_id == "" then null else $snapshot_id end),
+      snapshot_time: (if $snapshot_time == "" then null else $snapshot_time end),
+      manifest_sha256: (if $manifest_sha256 == "" then null else $manifest_sha256 end),
+      files_verified: $files_verified,
+      sha_ok: $sha_ok,
+      counts_expected: $counts_expected,
+      counts_actual: $counts_actual,
+      counts_match: $counts_match,
+      counts_diff: $counts_diff,
+      rto_seconds: $rto_seconds,
+      health_ready: {http_status: $health_http, body_preview: $health_body, ok: $health_ok},
+      steps: {
+        download_restore_seconds: $step_dl,
+        integrity_seconds: $step_integrity,
+        db_restore_seconds: $step_db,
+        counts_seconds: $step_counts,
+        api_ready_seconds: $step_api,
+        rto_seconds: $rto_steps,
+        total_seconds: $total_steps
+      },
+      cleanup: {
+        ok: $cleanup_ok,
+        db_removed: $db_removed,
+        api_removed: $api_removed,
+        network_removed: $network_removed,
+        staging_removed: $staging_removed,
+        errors: $cleanup_errors
+      },
+      report_upload: {ok: $upload_ok, attempts: $upload_attempts, error: $upload_error},
+      error: (if $exit_code == 0 then null else {code: ($error_code | tonumber), phase: $error_phase, message: $error_message} end),
+      last_success_at: (if $last_success == "" then null else $last_success end)
+    }
+    '
+}
+
+on_signal() {
+  local code="$1" sig="$2"
+  trap - INT TERM HUP
+  ERROR_CODE="$code"
+  ERROR_PHASE="signal"
+  ERROR_MESSAGE="Ejecución interrumpida por SIG$sig; se ejecuta la limpieza."
+  exit "$code"
+}
+
+on_exit() {
+  local rc=$?
+  local final_result="FAIL" final_rto="null" log_extra=""
+  trap - EXIT INT TERM HUP
+  trap '' INT TERM HUP
+  set +e
+
+  if (( rc != 0 )) && [[ -z "${ERROR_PHASE:-}" ]]; then
+    ERROR_CODE="$rc"
+    ERROR_PHASE="unexpected"
+    ERROR_MESSAGE="Fallo inesperado durante la prueba (código $rc). Revise restore-test.log."
+  fi
+
+  cleanup_resources
+  if [[ "$CLEANUP_OK" != "true" ]]; then
+    log_event "error" "cleanup" "La limpieza terminó con errores; hay recursos sin verificar." "$(jq -cn --argjson errors "$CLEANUP_ERRORS_JSON" '{errors:$errors}' 2>/dev/null || true)"
+  fi
+  if (( rc == 0 )) && [[ "$CLEANUP_OK" != "true" ]]; then
+    rc=1
+    ERROR_CODE=1
+    ERROR_PHASE="cleanup"
+    ERROR_MESSAGE="La prueba terminó pero la limpieza de recursos no se pudo verificar."
+  fi
+
+  FINISHED_MS="$(now_ms)"
+  FINISHED_EPOCH=$(( FINISHED_MS / 1000 ))
+  FINISHED_AT="$(iso_utc "$FINISHED_EPOCH")"
+
+  UPLOAD_OK=false
+  UPLOAD_ATTEMPTS=0
+  UPLOAD_ERROR=""
+  if ! write_status_json "$rc"; then
+    log_event "error" "status" "No se pudo escribir $RESTORE_STATUS_FILE"
+    if (( rc == 0 )); then
+      rc=1
+      ERROR_CODE=1
+      ERROR_PHASE="status"
+      ERROR_MESSAGE="La prueba terminó pero no se pudo escribir restore-status.json local."
+      write_status_json "$rc" || true
+    fi
+  fi
+
+  upload_status_report || true
+  write_status_json "$rc" || true
+
+  if (( rc == 0 )) && [[ "$UPLOAD_OK" != "true" ]]; then
+    rc=7
+    ERROR_CODE=7
+    ERROR_PHASE="upload"
+    ERROR_MESSAGE="La restauración de prueba fue OK, pero no se pudo publicar restore-status.json en $REMOTE_REPORTS: ${UPLOAD_ERROR:-error desconocido}"
+    write_status_json "$rc" || true
+    upload_status_report || true
+    write_status_json "$rc" || true
+  fi
+
+  if (( rc == 0 )); then final_result="OK"; fi
+  if [[ -n "$API_READY_MS" ]]; then final_rto="$(seconds_between "$RUN_START_MS" "$API_READY_MS")"; fi
+  log_extra="$(jq -cn --arg result "$final_result" --argjson exit_code "$rc" --arg run_id "$RUN_ID" --arg snapshot_id "$SNAPSHOT_ID" --argjson rto "$final_rto" '{result:$result, exit_code:$exit_code, run_id:$run_id, snapshot_id:$snapshot_id, rto_seconds:$rto}' 2>/dev/null || true)"
+  log_event "info" "finish" "Prueba de restauración finalizada" "$log_extra"
+  exit "$rc"
+}
+
+select_snapshot() {
+  local out="$STAGING_DIR/restic-snapshots.json" err="$STAGING_DIR/restic-snapshots.err" rc=0
+  local sel=""
+  DL_START_MS="$(now_ms)"
+  set +e
+  env RESTIC_REPOSITORY="$REMOTE_REPO" RESTIC_PASSWORD_FILE="$RESTIC_PASSWORD_FILE" RCLONE_CONFIG="$RCLONE_CONFIG" PATH="$TOOL_PATH" \
+    timeout "$SNAPSHOT_TIMEOUT_SECONDS" "$RESTIC_BIN" -o "rclone.program=$RCLONE_BIN" snapshots --json >"$out" 2>"$err"
+  rc=$?
+  set -e
+  if (( rc != 0 )); then
+    local detail
+    detail="$(short_file "$err" 400)"
+    log_event "error" "snapshot" "restic snapshots falló (código $rc)" "$(jq -cn --arg error "$detail" '{error:$error}' 2>/dev/null || true)"
+    if (( rc == 124 )); then fail 7 "snapshot" "restic snapshots excedió el timeout de ${SNAPSHOT_TIMEOUT_SECONDS}s"; fi
+    if is_auth_error "$err"; then fail 8 "auth" "Autenticación fallida al consultar el repo restic remoto: $detail"; fi
+    fail 7 "snapshot" "No se pudo consultar el repositorio restic remoto: $detail"
+  fi
+  if ! jq -e 'type == "array"' "$out" >/dev/null 2>&1; then
+    fail 7 "snapshot" "restic snapshots no devolvió un arreglo JSON válido"
+  fi
+  if [[ -n "$SNAPSHOT_ARG" ]]; then
+    sel="$(jq -c --arg s "$SNAPSHOT_ARG" '[.[] | select(((.id // "") == $s) or ((.id // "") | startswith($s)))] | sort_by(.time // "") | last // empty' "$out" 2>/dev/null || true)"
+    if [[ -z "$sel" || "$sel" == "null" ]]; then
+      fail 7 "snapshot" "El snapshot solicitado ($SNAPSHOT_ARG) no existe en el repositorio remoto"
+    fi
+  else
+    sel="$(jq -c '[.[] | select(((.tags // []) | index("tutoria")) != null)] | sort_by(.time // "") | last // empty' "$out" 2>/dev/null || true)"
+    if [[ -z "$sel" || "$sel" == "null" ]]; then
+      sel="$(jq -c 'sort_by(.time // "") | last // empty' "$out" 2>/dev/null || true)"
+    fi
+    if [[ -z "$sel" || "$sel" == "null" ]]; then
+      fail 7 "snapshot" "No hay snapshots en el repositorio remoto ($REMOTE_REPO)"
+    fi
+  fi
+  SNAPSHOT_ID="$(jq -r '.id // ""' <<<"$sel" 2>/dev/null || true)"
+  SNAPSHOT_PATH="$(jq -r '.paths[0] // ""' <<<"$sel" 2>/dev/null || true)"
+  SNAPSHOT_TIME="$(jq -r '.time // ""' <<<"$sel" 2>/dev/null || true)"
+  if [[ ! "$SNAPSHOT_ID" =~ ^[0-9a-fA-F]{8,64}$ ]]; then
+    fail 7 "snapshot" "restic devolvió un ID de snapshot inválido"
+  fi
+  log_event "info" "snapshot" "Snapshot remoto seleccionado" "$(jq -cn --arg snapshot_id "$SNAPSHOT_ID" --arg snapshot_time "$SNAPSHOT_TIME" --argjson explicit "$([[ -n "$SNAPSHOT_ARG" ]] && printf true || printf false)" '{snapshot_id:$snapshot_id, snapshot_time:$snapshot_time, explicit:$explicit}' 2>/dev/null || true)"
+}
+
+is_auth_error() {
+  local file="$1"
+  local pattern='(^|[^0-9])(401|403)([^0-9]|$)|unauthori[sz]ed|forbidden|invalid_grant|invalid_token|token (expired|invalid|has expired)|oauth|authentication|not authenticated|bad credentials|credential|access denied|permission denied|wrong password|incorrect password|password is incorrect|no key found'
+  [[ -r "$file" ]] && grep -Eqi -- "$pattern" "$file" 2>/dev/null
+}
+
+restore_snapshot() {
+  local out="$STAGING_DIR/restic-restore.out" err="$STAGING_DIR/restic-restore.err" rc=0 detail=""
+  mkdir -p "$RESTORE_ROOT" 2>/dev/null || fail 7 "restore" "No se pudo preparar el directorio de restauración"
+  chmod 700 "$RESTORE_ROOT" 2>/dev/null || true
+  set +e
+  env RESTIC_REPOSITORY="$REMOTE_REPO" RESTIC_PASSWORD_FILE="$RESTIC_PASSWORD_FILE" RCLONE_CONFIG="$RCLONE_CONFIG" PATH="$TOOL_PATH" \
+    timeout "$RESTORE_TIMEOUT_SECONDS" "$RESTIC_BIN" -o "rclone.program=$RCLONE_BIN" restore "$SNAPSHOT_ID" --target "$RESTORE_ROOT" >"$out" 2>"$err"
+  rc=$?
+  set -e
+  if (( rc != 0 )); then
+    detail="$(short_file "$err" 400)"
+    log_event "error" "restore" "restic restore falló (código $rc)" "$(jq -cn --arg error "$detail" '{error:$error}' 2>/dev/null || true)"
+    if (( rc == 124 )); then fail 7 "restore" "restic restore excedió el timeout de ${RESTORE_TIMEOUT_SECONDS}s"; fi
+    if is_auth_error "$err"; then fail 8 "auth" "Autenticación fallida al descargar el snapshot remoto: $detail"; fi
+    fail 7 "restore" "No se pudo restaurar el snapshot remoto: $detail"
+  fi
+  if [[ ! -e "$RESTORE_ROOT/manifest.json" && -n "$SNAPSHOT_PATH" && "$SNAPSHOT_PATH" != "/" && "$SNAPSHOT_PATH" != "." ]]; then
+    local nested="$RESTORE_ROOT/${SNAPSHOT_PATH#/}"
+    if [[ -d "$nested" && -f "$nested/manifest.json" && ! -L "$nested/manifest.json" ]]; then
+      mv -- "$nested/manifest.json" "$RESTORE_ROOT/manifest.json"
+      if [[ -d "$nested/payload" && ! -e "$RESTORE_ROOT/payload" ]]; then
+        mv -- "$nested/payload" "$RESTORE_ROOT/payload"
+      fi
+    fi
+  fi
+  DL_END_MS="$(now_ms)"
+  log_event "info" "restore" "Snapshot restaurado a staging" "$(jq -cn --argjson seconds "$(step_seconds "$DL_START_MS" "$DL_END_MS")" '{seconds:$seconds}' 2>/dev/null || true)"
+}
+
+verify_integrity() {
+  local manifest="$RESTORE_ROOT/manifest.json" tsv="$STAGING_DIR/files.tsv" missing=""
+  local fpath="" fsize="" fsha="" actual_size="" actual_sha="" file="" gzip_checked=0
+  local entries=0
+  INTEGRITY_START_MS="$(now_ms)"
+  if [[ ! -f "$manifest" || -L "$manifest" ]]; then
+    fail 9 "integrity" "El snapshot restaurado no contiene manifest.json regular en la raíz"
+  fi
+  if ! actual_sha="$(sha256sum -- "$manifest" | awk '{print $1}')"; then
+    fail 9 "integrity" "No se pudo calcular el SHA-256 de manifest.json"
+  fi
+  MANIFEST_SHA256="$actual_sha"
+  if ! jq -e 'type == "object"' "$manifest" >/dev/null 2>&1; then
+    fail 9 "integrity" "manifest.json no es un objeto JSON válido"
+  fi
+  if ! jq -e '
+      (.files | type) == "array" and
+      (.files | length) > 0 and
+      ([ .files[] |
+         (((.path | type) == "string") and
+          (.path | test("^payload/[A-Za-z0-9][A-Za-z0-9._-]*$")) and
+          ((.size | type) == "number") and
+          (.size >= 0) and
+          (.size == (.size | floor)) and
+          ((.sha256 | type) == "string") and
+          (.sha256 | test("^[0-9a-fA-F]{64}$")))
+       ] | index(false) == null)
+    ' "$manifest" >/dev/null 2>&1; then
+    fail 9 "integrity" "manifest.files[] inválido (se requieren path payload/..., size entero y sha256 hexadecimal)"
+  fi
+  missing="$(jq -r --argjson expected "$EXPECTED_FILES_JSON" '.files | map(.path) as $p | $expected | map(select(. as $x | ($p | index($x)) == null)) | join(", ")' "$manifest" 2>/dev/null || true)"
+  if [[ -n "$missing" ]]; then
+    fail 9 "integrity" "Faltan archivos obligatorios en manifest.files[]: $missing"
+  fi
+  if ! jq -e --argjson keys "$COUNTS_KEYS_JSON" '
+      .database.counts as $c |
+      (($c | type) == "object") and
+      ([$keys[] | . as $k | (($c[$k] | type) == "number")] | index(false) == null)
+    ' "$manifest" >/dev/null 2>&1; then
+    fail 9 "integrity" "manifest.database.counts no contiene los 8 conteos numéricos requeridos"
+  fi
+  COUNTS_EXPECTED_JSON="$(jq -c --argjson keys "$COUNTS_KEYS_JSON" '.database.counts as $c | ($keys | reduce .[] as $k ({}; .[$k] = $c[$k]))' "$manifest" 2>/dev/null || true)"
+  [[ -n "$COUNTS_EXPECTED_JSON" ]] || fail 9 "integrity" "No se pudieron extraer manifest.database.counts"
+
+  jq -r '.files[] | [.path, (.size | tostring), .sha256] | @tsv' "$manifest" > "$tsv" 2>/dev/null || fail 9 "integrity" "No se pudo enumerar manifest.files[]"
+  while IFS=$'\t' read -r fpath fsize fsha; do
+    entries=$((entries + 1))
+    file="$RESTORE_ROOT/$fpath"
+    if [[ -L "$file" || ! -f "$file" ]]; then
+      SHA_OK=false
+      fail 9 "integrity" "Archivo ausente o no regular en el snapshot: $fpath"
+    fi
+    if ! actual_size="$(stat -c %s -- "$file" 2>/dev/null)"; then
+      SHA_OK=false
+      fail 9 "integrity" "No se pudo leer el tamaño de $fpath"
+    fi
+    if [[ "$actual_size" != "$fsize" ]]; then
+      SHA_OK=false
+      fail 9 "integrity" "Tamaño no coincide para $fpath: manifest=$fsize, real=$actual_size"
+    fi
+    if ! actual_sha="$(sha256sum -- "$file" | awk '{print $1}')"; then
+      SHA_OK=false
+      fail 9 "integrity" "No se pudo calcular SHA-256 de $fpath"
+    fi
+    if [[ "${actual_sha,,}" != "${fsha,,}" ]]; then
+      SHA_OK=false
+      fail 9 "integrity" "SHA-256 no coincide para $fpath"
+    fi
+    FILES_VERIFIED=$((FILES_VERIFIED + 1))
+  done < "$tsv"
+  if (( entries == 0 || FILES_VERIFIED != entries )); then
+    SHA_OK=false
+    fail 9 "integrity" "La verificación de hashes quedó incompleta ($FILES_VERIFIED de $entries archivos)"
+  fi
+  SHA_OK=true
+
+  while IFS= read -r fpath; do
+    [[ -n "$fpath" ]] || continue
+    if ! gzip -t "$RESTORE_ROOT/$fpath" 2>/dev/null; then
+      fail 9 "integrity" "gzip -t falló para $fpath (archivo .tar.gz corrupto)"
+    fi
+    gzip_checked=$((gzip_checked + 1))
+  done < <(jq -r '.files[] | select(.path | endswith(".tar.gz")) | .path' "$manifest" 2>/dev/null || true)
+
+  INTEGRITY_END_MS="$(now_ms)"
+  log_event "info" "integrity" "Integridad del snapshot verificada" "$(jq -cn --arg manifest_sha256 "$MANIFEST_SHA256" --argjson files_verified "$FILES_VERIFIED" --argjson gzip_checked "$gzip_checked" --argjson seconds "$(step_seconds "$INTEGRITY_START_MS" "$INTEGRITY_END_MS")" '{manifest_sha256:$manifest_sha256, files_verified:$files_verified, gzip_checked:$gzip_checked, seconds:$seconds}' 2>/dev/null || true)"
+}
+
+collect_container_logs() {
+  local name="$1" event="$2" lines="${3:-60}" max="${4:-4000}" out=""
+  out="$("$DOCKER_BIN" logs --tail "$lines" "$name" 2>&1 || true)"
+  out="$(short_text "$out" "$max")"
+  if [[ -n "$out" ]]; then
+    log_event "error" "$event" "Últimas $lines líneas de logs del contenedor $name" "$(jq -cn --arg logs "$out" '{logs:$logs}' 2>/dev/null || true)"
+  fi
+}
+
+restore_database() {
+  local payload="$RESTORE_ROOT/payload" dbenv="$STAGING_DIR/db.env" dberr="$STAGING_DIR/db-run.err"
+  local rc=0 deadline=0 attempt=0 detail=""
+  DB_START_MS="$(now_ms)"
+  DB_PASSWORD="$(od -An -N24 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' || true)"
+  if [[ ! "$DB_PASSWORD" =~ ^[0-9a-f]{48}$ ]]; then
+    fail 11 "db_start" "No se pudo generar la contraseña aleatoria del PostgreSQL efímero"
+  fi
+  printf 'POSTGRES_PASSWORD=%s\nPOSTGRES_DB=%s\nPOSTGRES_USER=%s\n' "$DB_PASSWORD" "$DB_NAME" "$DB_USER" > "$dbenv" 2>/dev/null || fail 11 "db_start" "No se pudo preparar db.env"
+  chmod 600 "$dbenv" 2>/dev/null || true
+
+  if ! chmod 755 "$payload" 2>/dev/null; then
+    fail 11 "db_start" "No se pudieron ajustar los permisos del payload restaurado"
+  fi
+  chmod 644 "$payload/database.dump" "$payload/globals.sql" 2>/dev/null || fail 11 "db_start" "No se pudieron hacer legibles database.dump/globals.sql para el contenedor"
+  chmod 600 "$payload/env" "$payload/source.tar.gz" "$payload/keys.tar.gz" "$payload/caddy_data.tar.gz" 2>/dev/null || true
+
+  NETWORK_NAME="tutoria-restore-net-$RUN_ID"
+  if ! "$DOCKER_BIN" network create --driver bridge --internal "$NETWORK_NAME" >"$STAGING_DIR/network-create.out" 2>"$STAGING_DIR/network-create.err"; then
+    detail="$(short_file "$STAGING_DIR/network-create.err" 300)"
+    fail 11 "db_start" "No se pudo crear la red bridge interna $NETWORK_NAME: $detail"
+  fi
+  NETWORK_CREATED=1
+
+  DB_CONTAINER="tutoria-restore-db-$RUN_ID"
+  set +e
+  "$DOCKER_BIN" run -d --name "$DB_CONTAINER" --network "$NETWORK_NAME" --network-alias db --rm --pull never \
+    --env-file "$dbenv" -v "$payload:/restore:ro" "$RESTORE_POSTGRES_IMAGE" >"$STAGING_DIR/db-run.out" 2>"$dberr"
+  rc=$?
+  set -e
+  if (( rc != 0 )); then
+    detail="$(short_file "$dberr" 400)"
+    fail 11 "db_start" "No se pudo iniciar PostgreSQL efímero (imagen $RESTORE_POSTGRES_IMAGE, código $rc): $detail"
+  fi
+  DB_CONTAINER_CREATED=1
+
+  deadline=$(( $(now_ms) + RESTORE_PG_TIMEOUT_SECONDS * 1000 ))
+  while :; do
+    attempt=$((attempt + 1))
+    if "$DOCKER_BIN" exec "$DB_CONTAINER" pg_isready -q -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
+      if "$DOCKER_BIN" exec "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -X -q -A -t -c 'SELECT 1' >/dev/null 2>&1; then
+        break
+      fi
+    fi
+    if (( $(now_ms) >= deadline )); then
+      collect_container_logs "$DB_CONTAINER" "db_logs" 60 4000
+      fail 11 "db_start" "PostgreSQL efímero no aceptó conexiones (pg_isready/SELECT 1) en ${RESTORE_PG_TIMEOUT_SECONDS}s"
+    fi
+    sleep 1
+  done
+  log_event "info" "db_start" "PostgreSQL efímero listo" "$(jq -cn --arg container "$DB_CONTAINER" --arg image "$RESTORE_POSTGRES_IMAGE" --argjson attempts "$attempt" '{container:$container, image:$image, attempts:$attempts}' 2>/dev/null || true)"
+
+  set +e
+  "$DOCKER_BIN" exec "$DB_CONTAINER" pg_restore --list /restore/database.dump >"$STAGING_DIR/pg_restore.list" 2>"$STAGING_DIR/pg_restore.list.err"
+  rc=$?
+  set -e
+  if (( rc != 0 )); then
+    detail="$(short_file "$STAGING_DIR/pg_restore.list.err" 400)"
+    fail 11 "db_restore" "pg_restore --list falló (código $rc): $detail"
+  fi
+  if [[ ! -s "$STAGING_DIR/pg_restore.list" ]]; then
+    fail 11 "db_restore" "pg_restore --list no devolvió entradas; database.dump está vacío o no es un dump custom válido"
+  fi
+
+  set +e
+  "$DOCKER_BIN" exec "$DB_CONTAINER" pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner --no-privileges /restore/database.dump >"$STAGING_DIR/pg_restore.out" 2>"$STAGING_DIR/pg_restore.err"
+  rc=$?
+  set -e
+  if (( rc != 0 )); then
+    detail="$(short_file "$STAGING_DIR/pg_restore.err" 400)"
+    collect_container_logs "$DB_CONTAINER" "db_logs" 40 3000
+    fail 11 "db_restore" "pg_restore falló (código $rc): $detail"
+  fi
+  DB_END_MS="$(now_ms)"
+  log_event "info" "db_restore" "database.dump restaurado en PostgreSQL efímero" "$(jq -cn --argjson seconds "$(step_seconds "$DB_START_MS" "$DB_END_MS")" --argjson toc_entries "$(wc -l < "$STAGING_DIR/pg_restore.list" | tr -d ' ')" '{seconds:$seconds, toc_entries:$toc_entries}' 2>/dev/null || true)"
+}
+
+compute_counts() {
+  local sqlfile="$STAGING_DIR/counts.sql" out="$STAGING_DIR/counts.out" err="$STAGING_DIR/counts.err" rc=0 sql="" detail="" diff=""
+  COUNTS_START_MS="$(now_ms)"
+  cat > "$sqlfile" <<'SQL'
+WITH base_tables AS (
+  SELECT table_schema, table_name
+  FROM information_schema.tables
+  WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+),
+row_counts AS (
+  SELECT COALESCE(SUM((
+    (xpath('/row/cnt/text()',
+      query_to_xml(format('SELECT count(*) AS cnt FROM %I.%I', table_schema, table_name), false, true, '')
+    ))[1]::text::bigint
+  )), 0)::bigint AS rows
+  FROM base_tables
+)
+SELECT json_build_object(
+  'name', current_database(),
+  'server_version', current_setting('server_version'),
+  'database_size_bytes', pg_database_size(current_database()),
+  'counts', json_build_object(
+    'tables', (SELECT count(*) FROM base_tables),
+    'rows', (SELECT rows FROM row_counts),
+    'foreign_keys', (SELECT count(*) FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE con.contype = 'f' AND n.nspname = 'public'),
+    'indexes', (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public'),
+    'views', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('v','m') AND n.nspname = 'public'),
+    'functions', (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'),
+    'triggers', (SELECT count(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal AND n.nspname = 'public'),
+    'sequences', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname = 'public')
+  )
+);
+SQL
+  sql="$(<"$sqlfile")"
+  set +e
+  "$DOCKER_BIN" exec "$DB_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -X -q -A -t -v ON_ERROR_STOP=1 -c "$sql" >"$out" 2>"$err"
+  rc=$?
+  set -e
+  if (( rc != 0 )); then
+    detail="$(short_file "$err" 400)"
+    fail 9 "counts" "No se pudieron consultar los conteos restaurados (código $rc): $detail"
+  fi
+  if ! jq -e 'type == "object"' "$out" >/dev/null 2>&1; then
+    fail 9 "counts" "La consulta de conteos no devolvió un objeto JSON válido"
+  fi
+  if ! jq -e --argjson keys "$COUNTS_KEYS_JSON" '
+      (.counts // .) as $c |
+      (($c | type) == "object") and
+      ([$keys[] | . as $k | (($c[$k] | type) == "number")] | index(false) == null)
+    ' "$out" >/dev/null 2>&1; then
+    fail 9 "counts" "La consulta de conteos no devolvió los 8 conteos numéricos requeridos"
+  fi
+  if ! COUNTS_ACTUAL_JSON="$(jq -c --argjson keys "$COUNTS_KEYS_JSON" '(.counts // .) as $c | ($keys | reduce .[] as $k ({}; .[$k] = $c[$k]))' "$out" 2>/dev/null)"; then
+    COUNTS_ACTUAL_JSON="null"
+    fail 9 "counts" "No se pudo normalizar el objeto de conteos restaurados"
+  fi
+  diff="$(jq -cn --argjson e "$COUNTS_EXPECTED_JSON" --argjson a "$COUNTS_ACTUAL_JSON" --argjson ks "$COUNTS_KEYS_JSON" '$ks | reduce .[] as $k ({}; if ($e[$k] != $a[$k]) then .[$k] = {expected: $e[$k], actual: $a[$k]} else . end))' 2>/dev/null || printf '{}')"
+  if [[ "$diff" != "{}" ]]; then
+    COUNTS_MATCH=false
+    COUNTS_DIFF_JSON="$diff"
+    COUNTS_END_MS="$(now_ms)"
+    log_event "error" "counts" "Los conteos restaurados no coinciden con el manifest" "$(jq -cn --argjson diff "$diff" --argjson expected "$COUNTS_EXPECTED_JSON" --argjson actual "$COUNTS_ACTUAL_JSON" '{diff:$diff, expected:$expected, actual:$actual}' 2>/dev/null || true)"
+    fail 9 "counts" "Los conteos restaurados no coinciden con manifest.database.counts: $diff"
+  fi
+  COUNTS_MATCH=true
+  COUNTS_DIFF_JSON="null"
+  COUNTS_END_MS="$(now_ms)"
+  log_event "info" "counts" "Conteos restaurados coinciden exactamente con el manifest" "$(jq -cn --argjson counts "$COUNTS_ACTUAL_JSON" --argjson seconds "$(step_seconds "$COUNTS_START_MS" "$COUNTS_END_MS")" '{counts:$counts, seconds:$seconds}' 2>/dev/null || true)"
+}
+
+read_env_file() {
+  local file="$1" line="" key="" raw="" lineno=0
+  ENV_VALUES=()
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    lineno=$((lineno + 1))
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ ^[[:space:]]*export[[:space:]]+(.+)$ ]]; then
+      line="${BASH_REMATCH[1]}"
+    fi
+    if [[ ! "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      continue
+    fi
+    key="${BASH_REMATCH[1]}"
+    raw="${BASH_REMATCH[2]}"
+    case "$key" in
+      TUTORIA_DOMAIN|HTTPS_PORT|TUTORIA_EMAIL_DOMINIO|CUENTAS_CODIGO_KEY)
+        ENV_VALUES["$key"]="$(parse_env_value "$raw")"
+        ;;
+      *) : ;;
+    esac
+  done < "$file"
+}
+
+write_api_env_file() {
+  local envfile="$1" dominio="" puerto="" cuentas_url="" dominio_correo="" clave=""
+  dominio="${ENV_VALUES[TUTORIA_DOMAIN]:-}"
+  puerto="${ENV_VALUES[HTTPS_PORT]:-443}"
+  [[ "$puerto" =~ ^[0-9]{1,5}$ ]] || puerto=443
+  if [[ -n "$dominio" ]]; then
+    cuentas_url="https://${dominio}:${puerto}/login"
+  else
+    cuentas_url="https://localhost/login"
+  fi
+  dominio_correo="${ENV_VALUES[TUTORIA_EMAIL_DOMINIO]:-unas.edu.pe}"
+  [[ -n "$dominio_correo" ]] || dominio_correo="unas.edu.pe"
+  clave="${ENV_VALUES[CUENTAS_CODIGO_KEY]:-}"
+  {
+    printf 'ASPNETCORE_ENVIRONMENT=Production\n'
+    printf 'ASPNETCORE_FORWARDEDHEADERS_ENABLED=true\n'
+    printf 'AllowedHosts=*\n'
+    printf 'Database__Enabled=true\n'
+    printf 'ConnectionStrings__Tutoria=Host=db;Port=5432;Database=%s;Username=%s;Password=%s;Include Error Detail=false\n' "$DB_NAME" "$DB_USER" "$DB_PASSWORD"
+    printf 'Cuentas__Enabled=true\n'
+    printf 'Cuentas__CodigoKey=%s\n' "$clave"
+    printf 'Cuentas__KeyRingPath=/keys\n'
+    printf 'Cuentas__UrlAcceso=%s\n' "$cuentas_url"
+    printf 'Cuentas__Dominios__0=%s\n' "$dominio_correo"
+    printf 'Recordatorios__Modo=off\n'
+    printf 'SmtpCuentas__Host=\n'
+    printf 'SmtpCuentas__Port=587\n'
+    printf 'SmtpCuentas__Usuario=\n'
+    printf 'SmtpCuentas__Remitente=\n'
+    printf 'SmtpCuentas__Password=\n'
+    printf 'SmtpCuentas__Nombre=Tutoría UNAS\n'
+    printf 'GraphCuentas__TenantId=\n'
+    printf 'GraphCuentas__ClientId=\n'
+    printf 'GraphCuentas__ClientSecret=\n'
+    printf 'GraphCuentas__Remitente=\n'
+  } > "$envfile" 2>/dev/null || return 1
+  chmod 600 "$envfile" 2>/dev/null || true
+  return 0
+}
+
+run_api_stage() {
+  local restored_dir="$STAGING_DIR/restored" keys_dir="" env_out="" rc=0
+  local detail="" code="" attempts=0 deadline=0 now=0 last_http=""
+  API_START_MS="$(now_ms)"
+  mkdir -p "$restored_dir" 2>/dev/null || fail 12 "api_env" "No se pudo crear el directorio de restauración para la API"
+  chmod 700 "$restored_dir" 2>/dev/null || true
+
+  env_out="$restored_dir/env"
+  if ! cp -- "$RESTORE_ROOT/payload/env" "$env_out" 2>>"$STAGING_DIR/api-prep.err"; then
+    detail="$(short_file "$STAGING_DIR/api-prep.err" 300)"
+    fail 12 "api_env" "No se pudo copiar payload/env restaurado: $detail"
+  fi
+  chmod 600 "$env_out" 2>/dev/null || true
+  read_env_file "$env_out"
+  if [[ -z "${ENV_VALUES[CUENTAS_CODIGO_KEY]:-}" ]]; then
+    fail 12 "api_env" "El env restaurado no contiene CUENTAS_CODIGO_KEY; no se puede iniciar la API de forma equivalente a producción."
+  fi
+  log_event "info" "api_env" "Variables mínimas del env restaurado cargadas (sin mostrar valores)" "$(jq -cn --argjson has_domain "$([[ -n "${ENV_VALUES[TUTORIA_DOMAIN]:-}" ]] && printf true || printf false)" --argjson has_https_port "$([[ -n "${ENV_VALUES[HTTPS_PORT]:-}" ]] && printf true || printf false)" --argjson has_email_domain "$([[ -n "${ENV_VALUES[TUTORIA_EMAIL_DOMINIO]:-}" ]] && printf true || printf false)" '{has_domain:$has_domain, has_https_port:$has_https_port, has_email_domain:$has_email_domain}' 2>/dev/null || true)"
+
+  keys_dir="$restored_dir/keys"
+  mkdir -p "$keys_dir" 2>/dev/null || fail 12 "api_keys" "No se pudo crear el directorio de keys restauradas"
+  chmod 700 "$keys_dir" 2>/dev/null || true
+  if ! tar -xzf "$RESTORE_ROOT/payload/keys.tar.gz" -C "$keys_dir" --no-same-owner --no-same-permissions 2>"$STAGING_DIR/keys.err"; then
+    detail="$(short_file "$STAGING_DIR/keys.err" 300)"
+    fail 12 "api_keys" "No se pudo extraer keys.tar.gz restaurado: $detail"
+  fi
+  chmod 755 "$keys_dir" 2>/dev/null || true
+  chmod -R u+rwX,go+rX "$keys_dir" 2>/dev/null || true
+  local key_entries=0
+  key_entries="$(find "$keys_dir" -mindepth 1 2>/dev/null | wc -l | tr -d ' ')"
+  log_event "info" "api_keys" "keys.tar.gz extraído al staging de la API" "$(jq -cn --argjson entries "${key_entries:-0}" '{entries:$entries}' 2>/dev/null || true)"
+
+  if ! write_api_env_file "$restored_dir/api.env"; then
+    fail 12 "api_env" "No se pudo preparar el archivo de entorno de la API efímera"
+  fi
+
+  if ! "$DOCKER_BIN" image inspect "$RESTORE_API_IMAGE" >/dev/null 2>&1; then
+    fail 12 "api_image" "La imagen local '$RESTORE_API_IMAGE' no está disponible (docker image inspect falló); no se puede levantar la API efímera. Construya/cargue la imagen antes de la prueba."
+  fi
+
+  API_CONTAINER="tutoria-restore-api-$RUN_ID"
+  set +e
+  "$DOCKER_BIN" run -d --name "$API_CONTAINER" --network "$NETWORK_NAME" --network-alias api --rm --pull never \
+    --env-file "$restored_dir/api.env" -v "$keys_dir:/keys:ro" "$RESTORE_API_IMAGE" >"$STAGING_DIR/api-run.out" 2>"$STAGING_DIR/api-run.err"
+  rc=$?
+  set -e
+  if (( rc != 0 )); then
+    detail="$(short_file "$STAGING_DIR/api-run.err" 400)"
+    fail 12 "api_start" "No se pudo iniciar la API efímera con la imagen '$RESTORE_API_IMAGE' (código $rc): $detail"
+  fi
+  API_CONTAINER_CREATED=1
+
+  local body_file="$STAGING_DIR/health.body" curl_err="$STAGING_DIR/health.curl.err"
+  deadline=$(( $(now_ms) + RESTORE_API_TIMEOUT_SECONDS * 1000 ))
+  while :; do
+    attempts=$((attempts + 1))
+    : > "$body_file" 2>/dev/null || true
+    : > "$curl_err" 2>/dev/null || true
+    "$DOCKER_BIN" exec "$DB_CONTAINER" wget -q --timeout=5 --tries=1 --server-response \
+      --header='X-Forwarded-Proto: https' --header='Host: localhost' \
+      -O - http://api:8080/health/ready >"$body_file" 2>"$curl_err" || true
+    code="$(awk '/^ *HTTP\//{c=$2} END{print c}' "$curl_err" 2>/dev/null || true)"
+    code="${code//[^0-9]/}"
+    if [[ -n "$code" && "$code" != "000" ]]; then
+      HEALTH_HTTP_STATUS="$code"
+    else
+      HEALTH_HTTP_STATUS="null"
+    fi
+    if [[ -f "$body_file" ]]; then
+      HEALTH_BODY_PREVIEW="$(short_text "$(head -c 200 "$body_file" 2>/dev/null || true)" 200)"
+    fi
+    if [[ "$code" == "200" ]]; then
+      HEALTH_OK=true
+      API_READY_MS="$(now_ms)"
+      break
+    fi
+    now="$(now_ms)"
+    if (( now >= deadline )); then break; fi
+    sleep 1
+  done
+
+  if [[ "$HEALTH_OK" != "true" ]]; then
+    last_http="$HEALTH_HTTP_STATUS"
+    if [[ "$last_http" == "null" || -z "$last_http" ]]; then last_http="sin respuesta HTTP"; else last_http="HTTP $last_http"; fi
+    collect_container_logs "$API_CONTAINER" "api_logs" 80 6000
+    log_event "error" "health" "La API no alcanzó /health/ready con HTTP 200 antes del timeout" "$(jq -cn --argjson attempts "$attempts" --arg last_http "$last_http" --argjson timeout "$RESTORE_API_TIMEOUT_SECONDS" '{attempts:$attempts, last_http:$last_http, timeout_seconds:$timeout}' 2>/dev/null || true)"
+    fail 12 "health" "La API no respondió HTTP 200 en /health/ready dentro de ${RESTORE_API_TIMEOUT_SECONDS}s (último estado: $last_http; intentos: $attempts). Revise los logs de la API en restore-test.log."
+  fi
+  log_event "info" "health" "La API efímera está lista (/health/ready 200)" "$(jq -cn --argjson http_status 200 --argjson attempts "$attempts" --argjson api_ready_seconds "$(step_seconds "$API_START_MS" "$API_READY_MS")" --argjson rto_seconds "$(step_seconds "$RUN_START_MS" "$API_READY_MS")" --arg body_preview "$HEALTH_BODY_PREVIEW" '{http_status:$http_status, attempts:$attempts, api_ready_seconds:$api_ready_seconds, rto_seconds:$rto_seconds, body_preview:$body_preview}' 2>/dev/null || true)"
+}
+
+create_staging() {
+  if ! STAGING_DIR="$(mktemp -d "$STATE_DIR/tmp/restore.XXXXXX" 2>/dev/null)"; then
+    STAGING_DIR=""
+    fail 1 "staging" "No se pudo crear el directorio temporal de staging en $STATE_DIR/tmp"
+  fi
+  chmod 700 "$STAGING_DIR" 2>/dev/null || true
+  RESTORE_ROOT="$STAGING_DIR/snapshot"
+  mkdir -p "$RESTORE_ROOT" 2>/dev/null || fail 1 "staging" "No se pudo preparar $RESTORE_ROOT"
+  chmod 700 "$RESTORE_ROOT" 2>/dev/null || true
+}
+
+parse_cli() {
+  HELP_REQUESTED=0
+  SNAPSHOT_ARG=""
+  SNAPSHOT_SET=0
+  while (( $# > 0 )); do
+    case "$1" in
+      --help|-h)
+        HELP_REQUESTED=1
+        shift
+        ;;
+      --snapshot)
+        (( $# >= 2 )) || die_usage "falta el valor de --snapshot"
+        SNAPSHOT_ARG="$2"
+        SNAPSHOT_SET=1
+        shift 2
+        ;;
+      --snapshot=*)
+        SNAPSHOT_ARG="${1#--snapshot=}"
+        SNAPSHOT_SET=1
+        shift
+        ;;
+      --)
+        shift
+        (( $# == 0 )) || die_usage "argumentos inesperados: $*"
+        ;;
+      -*)
+        die_usage "opción desconocida: $1"
+        ;;
+      *)
+        die_usage "argumento inesperado: $1"
+        ;;
+    esac
+  done
+  if (( SNAPSHOT_SET == 1 && HELP_REQUESTED == 0 )); then
+    [[ "$SNAPSHOT_ARG" =~ ^[0-9a-fA-F]{4,64}$ ]] || die_usage "--snapshot debe ser un ID hexadecimal de restic (4-64 dígitos hex); recibido: '$SNAPSHOT_ARG'"
+  fi
+}
+
+main() {
+  parse_cli "$@"
+  if (( HELP_REQUESTED == 1 )); then
+    usage
+    exit 0
+  fi
+
+  RUN_START_MS="$(now_ms)"
+  RUN_START_EPOCH=$(( RUN_START_MS / 1000 ))
+  STARTED_AT="$(iso_utc "$RUN_START_EPOCH")"
+  CONFIG_PATH="${TUTORIA_BACKUP_CONFIG:-$HOME/.config/tutoria-backup/backup.env}"
+
+  load_config_file
+  validate_config
+  acquire_lock
+
+  init_runtime_state
+  trap 'on_exit' EXIT
+  trap 'on_signal 130 INT' INT
+  trap 'on_signal 143 TERM' TERM
+  trap 'on_signal 129 HUP' HUP
+
+  rotate_log_if_needed || true
+  log_event "info" "start" "Inicio de la prueba de restauración" "$(jq -cn --arg run_id "$RUN_ID" --arg hostname "$HOSTNAME_VALUE" --arg script_version "$SCRIPT_VERSION" --arg config "$CONFIG_PATH" --argjson explicit_snapshot "$([[ -n "$SNAPSHOT_ARG" ]] && printf true || printf false)" '{run_id:$run_id, hostname:$hostname, script_version:$script_version, config:$config, explicit_snapshot:$explicit_snapshot}' 2>/dev/null || true)"
+  load_previous_last_success
+
+  create_staging
+  select_snapshot
+  restore_snapshot
+  verify_integrity
+  restore_database
+  compute_counts
+  run_api_stage
+
+  log_event "info" "success" "Restauración de prueba y /health/ready completados; se procede a limpiar y publicar el reporte" "$(jq -cn --arg snapshot_id "$SNAPSHOT_ID" --argjson rto_seconds "$(step_seconds "$RUN_START_MS" "$API_READY_MS")" '{snapshot_id:$snapshot_id, rto_seconds:$rto_seconds}' 2>/dev/null || true)"
+  return 0
+}
+
+main "$@"

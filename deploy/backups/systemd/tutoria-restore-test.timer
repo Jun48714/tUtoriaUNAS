@@ -1,0 +1,11 @@
+[Unit]
+Description=Tutoría UNAS · prueba de restauración los domingos a las 19:30 (America/Lima)
+
+[Timer]
+OnCalendar=Sun *-*-* 19:30:00 America/Lima
+Persistent=true
+AccuracySec=1min
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target

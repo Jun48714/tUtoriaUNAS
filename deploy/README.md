@@ -3,6 +3,10 @@
 Arquitectura: `proxy` (Caddy, HTTPS, único con puertos 80/443) → `web` (Nginx, frontend) y `api` (.NET 10) → `db` (PostgreSQL 17).
 Además: `migrate` (aplica el esquema SQL al iniciar) y `backup` (copia diaria, 14 días, en `./backups`).
 
+## Respaldos externos cifrados
+
+El contenedor `backup` guarda un `pg_dump` diario en `./backups` (14 días) dentro de la misma VM. Para tener copias fuera de la VM, cifradas y verificadas, el proyecto incluye el sistema de respaldo externo con restic + rclone hacia Google Drive: ver [deploy/backups/README.md](backups/README.md) (instalación, operación, arquitectura y recuperación).
+
 ## Requisitos de la VM
 - Linux (Ubuntu 22.04/24.04), 2 vCPU, 4 GB de RAM, 20 GB de disco.
 - Docker Engine + plugin Compose.

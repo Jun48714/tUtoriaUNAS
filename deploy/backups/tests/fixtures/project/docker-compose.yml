@@ -1,0 +1,6 @@
+# Proyecto sintético de pruebas (no es el docker-compose real).
+services:
+  db:
+    image: postgres:17-alpine
+  api:
+    image: tutoria-unas-api:latest

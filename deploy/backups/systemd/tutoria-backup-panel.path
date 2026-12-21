@@ -1,0 +1,9 @@
+[Unit]
+Description=Tutoría UNAS · vigila solicitudes de respaldo o restauración desde el panel web
+
+[Path]
+PathChanged=%h/tutoria-backup-panel/requests/command.json
+Unit=tutoria-backup-panel.service
+
+[Install]
+WantedBy=default.target

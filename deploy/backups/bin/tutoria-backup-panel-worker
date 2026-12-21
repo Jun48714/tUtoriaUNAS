@@ -1,0 +1,600 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC1091,SC2153,SC2317
+# tutoria-backup-panel-worker — puente seguro en el host para el panel web de respaldos y restauración.
+# Subcomandos:
+#   refresh  Actualiza PANEL_DIR/state/catalog.json con snapshots de Google Drive, horario y tiempos estimados.
+#   poll     Lee PANEL_DIR/requests/command.json (disparado por systemd .path) y ejecuta refresh | backup | restore.
+set -Eeuo pipefail
+umask 022
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=lib.sh
+source "$SCRIPT_DIR/lib.sh"
+
+readonly PW_PROG="tutoria-backup-panel-worker"
+readonly PW_COUNTS_SQL="$SCRIPT_DIR/counts.sql"
+
+PW_WORK=""
+PW_RESTORE_TMP=""
+PW_LOCK_FD=""
+
+pw_cleanup() {
+  if [[ -n ${PW_WORK:-} && -d $PW_WORK ]]; then
+    rm -rf -- "$PW_WORK" 2>/dev/null || true
+  fi
+  if [[ -n ${PW_RESTORE_TMP:-} && -d $PW_RESTORE_TMP ]]; then
+    rm -rf -- "$PW_RESTORE_TMP" 2>/dev/null || true
+  fi
+  if [[ -n ${PW_LOCK_FD:-} ]]; then
+    flock -u 8 2>/dev/null || true
+    eval "exec 8>&-" 2>/dev/null || true
+  fi
+  return 0
+}
+
+pw_write_atomic() {
+  local target=$1 content=$2 mode=${3:-644} dir tmp
+  dir=$(dirname -- "$target")
+  mkdir -p -- "$dir"
+  tmp=$(mktemp "$dir/.tmp.XXXXXX")
+  printf '%s\n' "$content" > "$tmp"
+  chmod "$mode" -- "$tmp"
+  mv -f -- "$tmp" "$target"
+}
+
+pw_docker_compose_db() {
+  "$DOCKER_BIN" compose \
+    --project-name "$COMPOSE_PROJECT" \
+    --project-directory "$PROJECT_DIR" \
+    -f "$COMPOSE_FILE" \
+    --env-file "$ENV_FILE" \
+    exec -T "$DB_SERVICE" "$@"
+}
+
+pw_next_lima_backup_iso() {
+  local next_raw="" epoch=""
+  if command -v systemctl >/dev/null 2>&1; then
+    local xdg
+    xdg="/run/user/$(id -u)"
+    if [[ -d $xdg ]]; then
+      next_raw=$(XDG_RUNTIME_DIR=$xdg systemctl --user show -p NextElapseUSecRealtime --value tutoria-backup.timer 2>/dev/null || true)
+    fi
+  fi
+  if [[ -n $next_raw && $next_raw != "n/a" ]]; then
+    if epoch=$(date -d "$next_raw" +%s 2>/dev/null); then
+      TZ=UTC date -d "@$epoch" '+%Y-%m-%dT%H:%M:%SZ'
+      return 0
+    fi
+  fi
+  local today_lima next_target
+  today_lima=$(TZ=America/Lima date '+%Y-%m-%d')
+  epoch=$(TZ=America/Lima date -d "${today_lima} 18:00:00" +%s 2>/dev/null || printf '0')
+  if (( epoch <= $(date +%s) )); then
+    next_target=$(TZ=America/Lima date -d "tomorrow 18:00:00" '+%Y-%m-%d 18:00:00')
+    epoch=$(TZ=America/Lima date -d "$next_target" +%s 2>/dev/null || printf '0')
+  fi
+  if (( epoch > 0 )); then
+    TZ=UTC date -d "@$epoch" '+%Y-%m-%dT%H:%M:%SZ'
+  else
+    printf ''
+  fi
+}
+
+pw_compute_timings_json() {
+  local dl=36 rdb=45
+  if [[ -f $RESTORE_STATUS_FILE ]]; then
+    local raw_dl raw_rdb
+    raw_dl=$(jq -r '(.steps.download_restore_seconds // empty) | if type == "number" then (. | ceil) else empty end' "$RESTORE_STATUS_FILE" 2>/dev/null || true)
+    raw_rdb=$(jq -r '(.steps.db_restore_seconds // empty) | if type == "number" then (. | ceil) else empty end' "$RESTORE_STATUS_FILE" 2>/dev/null || true)
+    if [[ $raw_dl =~ ^[0-9]+$ ]] && (( raw_dl > 0 )); then dl=$raw_dl; fi
+    if [[ $raw_rdb =~ ^[0-9]+$ ]] && (( raw_rdb > 0 )); then rdb=$raw_rdb; fi
+  fi
+  local safety=4 verify=2 counts=2 dl_local=4
+  local total_drive=$(( safety + dl + verify + rdb + counts ))
+  local total_local=$(( safety + dl_local + verify + rdb + counts ))
+  jq -cn \
+    --argjson safety "$safety" \
+    --argjson dl_drive "$dl" \
+    --argjson dl_local "$dl_local" \
+    --argjson verify "$verify" \
+    --argjson rdb "$rdb" \
+    --argjson counts "$counts" \
+    --argjson total_drive "$total_drive" \
+    --argjson total_local "$total_local" \
+    '{
+      safety_backup_seconds: $safety,
+      download_drive_seconds: $dl_drive,
+      download_local_seconds: $dl_local,
+      verify_seconds: $verify,
+      restore_db_seconds: $rdb,
+      verify_counts_seconds: $counts,
+      total_drive_seconds: $total_drive,
+      total_local_seconds: $total_local
+    }'
+}
+
+pw_refresh_catalog() {
+  [[ -n ${PANEL_DIR:-} ]] || { printf '%s: PANEL_DIR está vacío\n' "$PW_PROG" >&2; exit 2; }
+  mkdir -p -- "$PANEL_DIR/state" "$PANEL_DIR/requests"
+  chmod 755 -- "$PANEL_DIR" "$PANEL_DIR/state" "$PANEL_DIR/requests" 2>/dev/null || true
+
+  tb_prepare_env
+  local timings_json next_iso now_iso
+  timings_json=$(pw_compute_timings_json)
+  next_iso=$(pw_next_lima_backup_iso)
+  now_iso=$(tb_iso_utc)
+
+  local total_drive
+  total_drive=$(printf '%s' "$timings_json" | jq -r '.total_drive_seconds')
+
+  local remote_raw="[]" local_raw="[]"
+  local -a r_args=("$RESTIC_BIN" -r "$REMOTE_REPO" --password-file "$RESTIC_PASSWORD_FILE")
+  if [[ $REMOTE_REPO == rclone:* ]]; then
+    r_args+=(-o "rclone.program=$RCLONE_BIN")
+  fi
+  if ! remote_raw=$("${r_args[@]}" snapshots --json --no-lock 2>/dev/null); then
+    remote_raw="[]"
+  fi
+  if ! printf '%s' "$remote_raw" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    remote_raw="[]"
+  fi
+
+  if [[ -f $LOCAL_REPO/config ]]; then
+    if ! local_raw=$("$RESTIC_BIN" -r "$LOCAL_REPO" --password-file "$RESTIC_PASSWORD_FILE" snapshots --json --no-lock 2>/dev/null); then
+      local_raw="[]"
+    fi
+    if ! printf '%s' "$local_raw" | jq -e 'type == "array"' >/dev/null 2>&1; then
+      local_raw="[]"
+    fi
+  fi
+
+  local enriched="[]"
+  enriched=$(jq -c --argjson loc "$local_raw" --argjson est "$total_drive" '
+    ($loc | map([.id, (.original // "")]) | flatten | map(select(. != "")) | unique) as $loc_ids |
+    sort_by(.time // "") | reverse | to_entries | map(
+      .value as $s | .key as $idx |
+      {
+        id: $s.id,
+        short_id: ($s.short_id // ($s.id[0:8])),
+        time: $s.time,
+        date_lima: "",
+        date_key: "",
+        size_bytes: ($s.summary.total_bytes_processed // 0),
+        tags: ($s.tags // []),
+        is_latest: ($idx == 0),
+        in_local: (($loc_ids | index($s.id)) != null or ($loc_ids | index($s.original // "")) != null),
+        estimated_seconds: $est
+      }
+    )
+  ' <<<"$remote_raw" 2>/dev/null || printf '[]')
+
+  # Formatear fechas en America/Lima para la tabla y filtro por fecha del panel.
+  local count i item t_iso d_lima d_key
+  count=$(printf '%s' "$enriched" | jq 'length')
+  local final_snaps="[]"
+  for (( i = 0; i < count; i++ )); do
+    item=$(printf '%s' "$enriched" | jq -c ".[$i]")
+    t_iso=$(printf '%s' "$item" | jq -r '.time // ""')
+    d_lima=""
+    d_key=""
+    if [[ -n $t_iso ]]; then
+      d_lima=$(TZ=America/Lima date -d "$t_iso" '+%d/%m/%Y %H:%M:%S' 2>/dev/null || printf '%s' "$t_iso")
+      d_key=$(TZ=America/Lima date -d "$t_iso" '+%Y-%m-%d' 2>/dev/null || printf '')
+    fi
+    item=$(printf '%s' "$item" | jq -c --arg dl "$d_lima" --arg dk "$d_key" '.date_lima = $dl | .date_key = $dk')
+    final_snaps=$(jq -cn --argjson arr "$final_snaps" --argjson el "$item" '$arr + [$el]')
+  done
+
+  local status_json='null' restore_json='null'
+  if [[ -f $STATUS_FILE ]] && jq -e 'type == "object"' "$STATUS_FILE" >/dev/null 2>&1; then
+    status_json=$(jq -c '{result, mode, finished_at, last_success_at, duration_seconds, snapshot_id, sizes, counts, quota}' "$STATUS_FILE")
+  fi
+  if [[ -f $RESTORE_STATUS_FILE ]] && jq -e 'type == "object"' "$RESTORE_STATUS_FILE" >/dev/null 2>&1; then
+    restore_json=$(jq -c '{result, finished_at, last_success_at, snapshot_id, rto_seconds, counts_match, counts_actual, health_ready, steps}' "$RESTORE_STATUS_FILE")
+  fi
+
+  local catalog_json
+  catalog_json=$(jq -cn \
+    --arg updated "$now_iso" \
+    --arg next "$next_iso" \
+    --argjson timings "$timings_json" \
+    --argjson last_backup "$status_json" \
+    --argjson last_restore "$restore_json" \
+    --argjson snaps "$final_snaps" \
+    '{
+      schema_version: 1,
+      updated_at: $updated,
+      schedule: {
+        cron_label: "Todos los días a las 18:00 (America/Lima)",
+        timezone: "America/Lima",
+        hour_lima: 18,
+        next_run_at: (if $next == "" then null else $next end),
+        retention_local_days: 7,
+        retention_remote: "14 diarios · 8 semanales · 12 mensuales"
+      },
+      timings: $timings,
+      last_backup: $last_backup,
+      last_restore_test: $last_restore,
+      snapshots: $snaps
+    }')
+  pw_write_atomic "$PANEL_DIR/state/catalog.json" "$catalog_json" 644
+}
+
+pw_write_job() {
+  local json=$1
+  pw_write_atomic "$PANEL_DIR/state/job.json" "$json" 644
+}
+
+pw_make_restore_steps() {
+  local active_idx=$1 s0=$2 s1=$3 s2=$4 s3=$5 s4=$6
+  local t_safety=$7 t_dl=$8 t_ver=$9 t_rdb=${10} t_cnt=${11}
+  local a0=${12} a1=${13} a2=${14} a3=${15} a4=${16}
+  jq -cn \
+    --argjson active "$active_idx" \
+    --arg s0 "$s0" --arg s1 "$s1" --arg s2 "$s2" --arg s3 "$s3" --arg s4 "$s4" \
+    --argjson e0 "$t_safety" --argjson e1 "$t_dl" --argjson e2 "$t_ver" --argjson e3 "$t_rdb" --argjson e4 "$t_cnt" \
+    --argjson a0 "$a0" --argjson a1 "$a1" --argjson a2 "$a2" --argjson a3 "$a3" --argjson a4 "$a4" \
+    '[
+      {key:"safety_backup", label:"Respaldo preventivo local", status:$s0, estimated_seconds:$e0, actual_seconds:$a0},
+      {key:"download", label:"Descarga y descifrado desde Google Drive", status:$s1, estimated_seconds:$e1, actual_seconds:$a1},
+      {key:"verify", label:"Validación SHA-256 y estructura del dump", status:$s2, estimated_seconds:$e2, actual_seconds:$a2},
+      {key:"restore_db", label:"Restauración en PostgreSQL 17", status:$s3, estimated_seconds:$e3, actual_seconds:$a3},
+      {key:"verify_counts", label:"Verificación de tablas y filas", status:$s4, estimated_seconds:$e4, actual_seconds:$a4}
+    ]'
+}
+
+pw_publish_restore_job() {
+  local req_id=$1 snap_id=$2 snap_label=$3 req_by=$4 status=$5 phase=$6 label=$7
+  local idx=$8 pct=$9 started_at=${10} started_epoch=${11} est_total=${12} est_rem=${13}
+  local steps_json=${14} safety_file=${15} counts_json=${16} err_msg=${17}
+  local now_iso now_epoch elapsed finished_at="null"
+  now_iso=$(tb_iso_utc)
+  now_epoch=$(date +%s)
+  elapsed=$(( now_epoch - started_epoch ))
+  if (( elapsed < 0 )); then elapsed=0; fi
+  if [[ $status == succeeded || $status == failed ]]; then
+    finished_at="\"$now_iso\""
+    est_rem=0
+  fi
+  local job
+  job=$(jq -cn \
+    --arg req_id "$req_id" \
+    --arg action "restore" \
+    --arg snap "$snap_id" \
+    --arg snap_label "$snap_label" \
+    --arg req_by "$req_by" \
+    --arg status "$status" \
+    --arg phase "$phase" \
+    --arg label "$label" \
+    --argjson idx "$idx" \
+    --argjson pct "$pct" \
+    --arg started "$started_at" \
+    --arg updated "$now_iso" \
+    --argjson finished "$finished_at" \
+    --argjson elapsed "$elapsed" \
+    --argjson est_total "$est_total" \
+    --argjson est_rem "$est_rem" \
+    --argjson steps "$steps_json" \
+    --arg safety "$safety_file" \
+    --argjson counts "$counts_json" \
+    --arg err "$err_msg" \
+    '{
+      schema_version: 1,
+      request_id: $req_id,
+      action: $action,
+      snapshot_id: $snap,
+      snapshot_label: $snap_label,
+      requested_by: $req_by,
+      status: $status,
+      phase: $phase,
+      phase_label: $label,
+      phase_index: $idx,
+      total_phases: 5,
+      percent: $pct,
+      started_at: $started,
+      updated_at: $updated,
+      finished_at: $finished,
+      elapsed_seconds: $elapsed,
+      estimated_total_seconds: $est_total,
+      estimated_remaining_seconds: $est_rem,
+      steps: $steps,
+      safety_dump_file: (if $safety == "" then null else $safety end),
+      counts: $counts,
+      error: (if $err == "" then null else $err end)
+    }')
+  pw_write_job "$job"
+}
+
+pw_execute_restore() {
+  local req_id=$1 snap_arg=$2 req_by=$3
+  tb_prepare_env
+  local timings
+  timings=$(pw_compute_timings_json)
+  local t_safety t_dl t_ver t_rdb t_cnt est_total
+  t_safety=$(printf '%s' "$timings" | jq -r '.safety_backup_seconds')
+  t_dl=$(printf '%s' "$timings" | jq -r '.download_drive_seconds')
+  t_ver=$(printf '%s' "$timings" | jq -r '.verify_seconds')
+  t_rdb=$(printf '%s' "$timings" | jq -r '.restore_db_seconds')
+  t_cnt=$(printf '%s' "$timings" | jq -r '.verify_counts_seconds')
+  est_total=$(printf '%s' "$timings" | jq -r '.total_drive_seconds')
+
+  local started_at started_epoch
+  started_at=$(tb_iso_utc)
+  started_epoch=$(date +%s)
+
+  local a0="null" a1="null" a2="null" a3="null" a4="null"
+  local safety_file="" counts_json="null" snap_id="$snap_arg" snap_label="$snap_arg"
+
+  # 1) Respaldo preventivo local antes de tocar la base en producción
+  local steps p_start p_end
+  steps=$(pw_make_restore_steps 1 running pending pending pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+  pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" running safety_backup "Creando respaldo preventivo local" 1 8 "$started_at" "$started_epoch" "$est_total" "$est_total" "$steps" "" "null" ""
+
+  p_start=$(date +%s)
+  mkdir -p -- "$PROJECT_DIR/backups"
+  safety_file="$PROJECT_DIR/backups/pre_restore_$(date -u +%Y-%m-%d_%H%M%S).dump"
+  local dump_err="$PW_WORK/safety_dump.err"
+  if ! pw_docker_compose_db pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc -Z0 --no-password >"$safety_file" 2>"$dump_err" || [[ ! -s $safety_file ]]; then
+    local msg
+    msg=$(tb_tail_message "$dump_err" 400)
+    steps=$(pw_make_restore_steps 1 failed pending pending pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed safety_backup "No se pudo crear el respaldo preventivo local" 1 8 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "" "null" "${msg:-pg_dump preventivo falló}"
+    return 1
+  fi
+  chmod 600 -- "$safety_file" 2>/dev/null || true
+  p_end=$(date +%s); a0=$(( p_end - p_start ))
+
+  # 2) Descarga y descifrado desde Google Drive
+  local rem_after_1=$(( t_dl + t_ver + t_rdb + t_cnt ))
+  steps=$(pw_make_restore_steps 2 "done" running pending pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+  pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" running download "Descargando y descifrando respaldo desde Google Drive" 2 25 "$started_at" "$started_epoch" "$est_total" "$rem_after_1" "$steps" "$safety_file" "null" ""
+
+  p_start=$(date +%s)
+  local -a r_args=("$RESTIC_BIN" -r "$REMOTE_REPO" --password-file "$RESTIC_PASSWORD_FILE")
+  if [[ $REMOTE_REPO == rclone:* ]]; then
+    r_args+=(-o "rclone.program=$RCLONE_BIN")
+  fi
+  local snaps_json="" snap_path="" snap_time=""
+  if ! snaps_json=$("${r_args[@]}" snapshots --json 2>"$PW_WORK/snaps.err"); then
+    local msg
+    msg=$(tb_tail_message "$PW_WORK/snaps.err" 400)
+    steps=$(pw_make_restore_steps 2 "done" failed pending pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed download "No se pudo consultar Google Drive" 2 25 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "null" "$msg"
+    return 1
+  fi
+  local sel=""
+  if [[ $snap_arg == latest || -z $snap_arg ]]; then
+    sel=$(jq -c '[.[] | select(((.tags // []) | index("tutoria")) != null)] | sort_by(.time // "") | last // empty' <<<"$snaps_json" 2>/dev/null || true)
+    if [[ -z $sel || $sel == null ]]; then
+      sel=$(jq -c 'sort_by(.time // "") | last // empty' <<<"$snaps_json" 2>/dev/null || true)
+    fi
+  else
+    sel=$(jq -c --arg s "$snap_arg" '[.[] | select(.id == $s)] | first // empty' <<<"$snaps_json" 2>/dev/null || true)
+  fi
+  if [[ -z $sel || $sel == null ]]; then
+    steps=$(pw_make_restore_steps 2 "done" failed pending pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed download "Snapshot no encontrado en Google Drive" 2 25 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "null" "No existe el respaldo seleccionado en Google Drive."
+    return 1
+  fi
+  snap_id=$(jq -r '.id' <<<"$sel")
+  snap_path=$(jq -r '.paths[0] // ""' <<<"$sel")
+  snap_time=$(jq -r '.time // ""' <<<"$sel")
+  snap_label=$(TZ=America/Lima date -d "$snap_time" '+%d/%m/%Y %H:%M:%S' 2>/dev/null || printf '%s' "${snap_id:0:8}")
+
+  mkdir -p -- "$STATE_DIR/tmp"
+  PW_RESTORE_TMP=$(mktemp -d "$STATE_DIR/tmp/panel-restore.XXXXXX")
+  chmod 700 -- "$PW_RESTORE_TMP"
+  local rest_root="$PW_RESTORE_TMP/snap"
+  mkdir -p -- "$rest_root"
+
+  if ! "${r_args[@]}" restore "$snap_id" --target "$rest_root" >"$PW_WORK/restore.out" 2>"$PW_WORK/restore.err"; then
+    local msg
+    msg=$(tb_tail_message "$PW_WORK/restore.err" 400)
+    steps=$(pw_make_restore_steps 2 "done" failed pending pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed download "Error al descargar el respaldo de Google Drive" 2 25 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "null" "$msg"
+    return 1
+  fi
+  if [[ ! -e $rest_root/manifest.json && -n $snap_path && $snap_path != "/" && $snap_path != "." ]]; then
+    local nested="$rest_root/${snap_path#/}"
+    if [[ -d $nested && -f $nested/manifest.json && ! -L $nested/manifest.json ]]; then
+      mv -- "$nested/manifest.json" "$rest_root/manifest.json"
+      if [[ -d $nested/payload && ! -e $rest_root/payload ]]; then
+        mv -- "$nested/payload" "$rest_root/payload"
+      fi
+    fi
+  fi
+  p_end=$(date +%s); a1=$(( p_end - p_start ))
+
+  # 3) Verificación SHA-256 y pg_restore --list
+  local rem_after_2=$(( t_ver + t_rdb + t_cnt ))
+  steps=$(pw_make_restore_steps 3 "done" "done" running pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+  pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" running verify "Validando integridad SHA-256 y estructura del dump" 3 58 "$started_at" "$started_epoch" "$est_total" "$rem_after_2" "$steps" "$safety_file" "null" ""
+
+  p_start=$(date +%s)
+  local manifest="$rest_root/manifest.json" dump_file="$rest_root/payload/database.dump"
+  if [[ ! -f $manifest || ! -f $dump_file ]]; then
+    steps=$(pw_make_restore_steps 3 "done" "done" failed pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed verify "Falta manifest.json o payload/database.dump" 3 58 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "null" "El snapshot descargado está incompleto."
+    return 1
+  fi
+  local exp_sha act_sha
+  exp_sha=$(jq -r '.files[] | select(.path == "payload/database.dump") | .sha256 // empty' "$manifest" 2>/dev/null || true)
+  act_sha=$(sha256sum -- "$dump_file" | awk '{print $1}')
+  if [[ -z $exp_sha || ${act_sha,,} != "${exp_sha,,}" ]]; then
+    steps=$(pw_make_restore_steps 3 "done" "done" failed pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed verify "SHA-256 del dump no coincide con el manifiesto" 3 58 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "null" "Integridad SHA-256 fallida; la base de datos en producción no fue tocada."
+    return 1
+  fi
+  if ! pw_docker_compose_db pg_restore --list < "$dump_file" >"$PW_WORK/toc.list" 2>"$PW_WORK/toc.err" || [[ ! -s $PW_WORK/toc.list ]]; then
+    local msg
+    msg=$(tb_tail_message "$PW_WORK/toc.err" 400)
+    steps=$(pw_make_restore_steps 3 "done" "done" failed pending pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed verify "pg_restore --list falló" 3 58 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "null" "${msg:-Dump inválido}"
+    return 1
+  fi
+  p_end=$(date +%s); a2=$(( p_end - p_start ))
+
+  # 4) Restauración en PostgreSQL 17 (con rollback automático al dump preventivo si falla)
+  local rem_after_3=$(( t_rdb + t_cnt ))
+  steps=$(pw_make_restore_steps 4 "done" "done" "done" running pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+  pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" running restore_db "Restaurando datos en PostgreSQL 17" 4 72 "$started_at" "$started_epoch" "$est_total" "$rem_after_3" "$steps" "$safety_file" "null" ""
+
+  p_start=$(date +%s)
+  if ! pw_docker_compose_db psql -U "$DB_USER" -d "$DB_NAME" -X -v ON_ERROR_STOP=1 -c \
+      "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid();" \
+      -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >"$PW_WORK/reset.out" 2>"$PW_WORK/reset.err"; then
+    local msg
+    msg=$(tb_tail_message "$PW_WORK/reset.err" 400)
+    steps=$(pw_make_restore_steps 4 "done" "done" "done" failed pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed restore_db "Error al preparar el esquema de PostgreSQL" 4 72 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "null" "$msg"
+    return 1
+  fi
+
+  if ! pw_docker_compose_db pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner --no-privileges --exit-on-error < "$dump_file" >"$PW_WORK/pg_restore.out" 2>"$PW_WORK/pg_restore.err"; then
+    local msg rb_note="Rollback automático ejecutado correctamente desde $safety_file."
+    msg=$(tb_tail_message "$PW_WORK/pg_restore.err" 300)
+    if ! pw_docker_compose_db psql -U "$DB_USER" -d "$DB_NAME" -X -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null 2>&1 || \
+       ! pw_docker_compose_db pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner --no-privileges < "$safety_file" >/dev/null 2>&1; then
+      rb_note="ATENCIÓN: el rollback automático reportó errores; restaure manualmente desde $safety_file."
+    fi
+    steps=$(pw_make_restore_steps 4 "done" "done" "done" failed pending "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed restore_db "pg_restore falló (se revirtió al estado previo)" 4 72 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "null" "$msg — $rb_note"
+    return 1
+  fi
+  p_end=$(date +%s); a3=$(( p_end - p_start ))
+
+  # 5) Verificación de conteos contra el manifiesto y actualización del catálogo
+  steps=$(pw_make_restore_steps 5 "done" "done" "done" "done" running "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+  pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" running verify_counts "Verificando integridad de tablas y registros" 5 94 "$started_at" "$started_epoch" "$est_total" "$t_cnt" "$steps" "$safety_file" "null" ""
+
+  p_start=$(date +%s)
+  local actual_out="$PW_WORK/actual_counts.json"
+  if pw_docker_compose_db psql -X -q -A -t -w -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "$PW_COUNTS_SQL" >"$actual_out" 2>"$PW_WORK/counts.err"; then
+    counts_json=$(jq -c '.counts // null' "$actual_out" 2>/dev/null || printf 'null')
+  fi
+  local exp_counts
+  exp_counts=$(jq -c '.database.counts // null' "$manifest" 2>/dev/null || printf 'null')
+  if [[ $counts_json == null || $exp_counts == null || $(jq -cn --argjson e "$exp_counts" --argjson a "$counts_json" '$e == $a') != true ]]; then
+    steps=$(pw_make_restore_steps 5 "done" "done" "done" "done" failed "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+    pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" failed verify_counts "Los conteos restaurados difieren del manifiesto" 5 94 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "$counts_json" "Las tablas/filas restauradas no coinciden con el manifiesto."
+    return 1
+  fi
+  p_end=$(date +%s); a4=$(( p_end - p_start ))
+
+  pw_refresh_catalog || true
+  steps=$(pw_make_restore_steps 5 "done" "done" "done" "done" "done" "$t_safety" "$t_dl" "$t_ver" "$t_rdb" "$t_cnt" "$a0" "$a1" "$a2" "$a3" "$a4")
+  pw_publish_restore_job "$req_id" "$snap_id" "$snap_label" "$req_by" succeeded verify_counts "Base de datos restaurada y verificada" 5 100 "$started_at" "$started_epoch" "$est_total" 0 "$steps" "$safety_file" "$counts_json" ""
+}
+
+pw_execute_backup() {
+  local req_id=$1 req_by=$2
+  local started_at started_epoch
+  started_at=$(tb_iso_utc)
+  started_epoch=$(date +%s)
+  local steps
+  steps=$(jq -cn '[{key:"backup",label:"Respaldo local, cifrado y subida a Google Drive",status:"running",estimated_seconds:170,actual_seconds:null}]')
+  local job
+  job=$(jq -cn \
+    --arg req_id "$req_id" --arg req_by "$req_by" --arg started "$started_at" --arg updated "$started_at" --argjson steps "$steps" \
+    '{schema_version:1,request_id:$req_id,action:"backup",snapshot_id:null,snapshot_label:"Nuevo respaldo diario",requested_by:$req_by,status:"running",phase:"backup",phase_label:"Respaldando y subiendo a Google Drive",phase_index:1,total_phases:1,percent:30,started_at:$started,updated_at:$updated,finished_at:null,elapsed_seconds:0,estimated_total_seconds:170,estimated_remaining_seconds:170,steps:$steps,safety_dump_file:null,counts:null,error:null}')
+  pw_write_job "$job"
+
+  local rc=0
+  "$SCRIPT_DIR/tutoria-backup" run >"$PW_WORK/backup_run.out" 2>"$PW_WORK/backup_run.err" || rc=$?
+  local now_iso now_epoch elapsed
+  now_iso=$(tb_iso_utc); now_epoch=$(date +%s); elapsed=$(( now_epoch - started_epoch ))
+  if (( rc == 0 )); then
+    pw_refresh_catalog || true
+    steps=$(jq -cn --argjson el "$elapsed" '[{key:"backup",label:"Respaldo local, cifrado y subida a Google Drive",status:"done",estimated_seconds:170,actual_seconds:$el}]')
+    job=$(jq -cn --arg req_id "$req_id" --arg req_by "$req_by" --arg started "$started_at" --arg updated "$now_iso" --argjson el "$elapsed" --argjson steps "$steps" \
+      '{schema_version:1,request_id:$req_id,action:"backup",snapshot_id:null,snapshot_label:"Nuevo respaldo diario",requested_by:$req_by,status:"succeeded",phase:"backup",phase_label:"Respaldo completado y publicado en Drive",phase_index:1,total_phases:1,percent:100,started_at:$started,updated_at:$updated,finished_at:$updated,elapsed_seconds:$el,estimated_total_seconds:170,estimated_remaining_seconds:0,steps:$steps,safety_dump_file:null,counts:null,error:null}')
+    pw_write_job "$job"
+  else
+    local msg
+    msg=$(tb_tail_message "$PW_WORK/backup_run.err" 400)
+    steps=$(jq -cn --argjson el "$elapsed" '[{key:"backup",label:"Respaldo local, cifrado y subida a Google Drive",status:"failed",estimated_seconds:170,actual_seconds:$el}]')
+    job=$(jq -cn --arg req_id "$req_id" --arg req_by "$req_by" --arg started "$started_at" --arg updated "$now_iso" --argjson el "$elapsed" --argjson steps "$steps" --arg msg "${msg:-tutoria-backup falló (código $rc)}" \
+      '{schema_version:1,request_id:$req_id,action:"backup",snapshot_id:null,snapshot_label:"Nuevo respaldo diario",requested_by:$req_by,status:"failed",phase:"backup",phase_label:"Error al ejecutar el respaldo",phase_index:1,total_phases:1,percent:100,started_at:$started,updated_at:$updated,finished_at:$updated,elapsed_seconds:$el,estimated_total_seconds:170,estimated_remaining_seconds:0,steps:$steps,safety_dump_file:null,counts:null,error:$msg}')
+    pw_write_job "$job"
+    return 1
+  fi
+}
+
+cmd_poll() {
+  [[ -n ${PANEL_DIR:-} ]] || { printf '%s: PANEL_DIR está vacío\n' "$PW_PROG" >&2; exit 2; }
+  mkdir -p -- "$PANEL_DIR/state" "$PANEL_DIR/requests" "$STATE_DIR"
+  exec 8>"$STATE_DIR/panel-worker.lock"
+  if ! flock -n 8; then
+    exit 0
+  fi
+  PW_LOCK_FD=8
+
+  local cmd_file="$PANEL_DIR/requests/command.json"
+  [[ -f $cmd_file ]] || exit 0
+
+  local req_id action snap_id req_by
+  req_id=$(jq -r '.request_id // ""' "$cmd_file" 2>/dev/null || true)
+  action=$(jq -r '.action // ""' "$cmd_file" 2>/dev/null || true)
+  snap_id=$(jq -r '.snapshot_id // ""' "$cmd_file" 2>/dev/null || true)
+  req_by=$(jq -r '.requested_by // "administracion"' "$cmd_file" 2>/dev/null || true)
+  [[ -n $req_id ]] || exit 0
+
+  local last_file="$PANEL_DIR/state/last-request-id"
+  if [[ -f $last_file ]] && [[ $(cat -- "$last_file" 2>/dev/null || true) == "$req_id" ]]; then
+    exit 0
+  fi
+  pw_write_atomic "$last_file" "$req_id" 644
+
+  PW_WORK=$(mktemp -d "${TMPDIR:-/tmp}/tutoria-panel-work.XXXXXX")
+  chmod 700 -- "$PW_WORK"
+
+  case $action in
+    refresh)
+      local started_at started_epoch now_iso elapsed_refresh
+      started_at=$(tb_iso_utc)
+      started_epoch=$(date +%s)
+      pw_write_job "$(jq -cn --arg req_id "$req_id" --arg req_by "$req_by" --arg s "$started_at" \
+        '{schema_version:1,request_id:$req_id,action:"refresh",snapshot_id:null,snapshot_label:"Catálogo Drive",requested_by:$req_by,status:"running",phase:"refresh",phase_label:"Consultando snapshots en Google Drive",phase_index:1,total_phases:1,percent:45,started_at:$s,updated_at:$s,finished_at:null,elapsed_seconds:0,estimated_total_seconds:20,estimated_remaining_seconds:20,steps:[{key:"refresh",label:"Consultar snapshots y tiempos en Drive",status:"running",estimated_seconds:20,actual_seconds:null}],safety_dump_file:null,counts:null,error:null}')"
+      pw_refresh_catalog
+      now_iso=$(tb_iso_utc)
+      elapsed_refresh=$(( $(date +%s) - started_epoch ))
+      pw_write_job "$(jq -cn --arg req_id "$req_id" --arg req_by "$req_by" --arg s "$started_at" --arg u "$now_iso" --argjson el "$elapsed_refresh" \
+        '{schema_version:1,request_id:$req_id,action:"refresh",snapshot_id:null,snapshot_label:"Catálogo Drive",requested_by:$req_by,status:"succeeded",phase:"refresh",phase_label:"Lista actualizada desde Google Drive",phase_index:1,total_phases:1,percent:100,started_at:$s,updated_at:$u,finished_at:$u,elapsed_seconds:$el,estimated_total_seconds:20,estimated_remaining_seconds:0,steps:[{key:"refresh",label:"Consultar snapshots y tiempos en Drive",status:"done",estimated_seconds:20,actual_seconds:$el}],safety_dump_file:null,counts:null,error:null}')"
+      ;;
+    backup)
+      pw_execute_backup "$req_id" "$req_by"
+      ;;
+    restore)
+      if [[ $snap_id != "latest" && ! $snap_id =~ ^[0-9a-fA-F]{64}$ ]]; then
+        local now_iso
+        now_iso=$(tb_iso_utc)
+        pw_write_job "$(jq -cn --arg req_id "$req_id" --arg req_by "$req_by" --arg u "$now_iso" \
+          '{schema_version:1,request_id:$req_id,action:"restore",snapshot_id:null,snapshot_label:"Inválido",requested_by:$req_by,status:"failed",phase:"validate",phase_label:"Identificador de respaldo inválido",phase_index:1,total_phases:5,percent:100,started_at:$u,updated_at:$u,finished_at:$u,elapsed_seconds:0,estimated_total_seconds:89,estimated_remaining_seconds:0,steps:[],safety_dump_file:null,counts:null,error:"snapshot_id inválido"}')"
+        exit 1
+      fi
+      pw_execute_restore "$req_id" "$snap_id" "$req_by"
+      ;;
+    *)
+      exit 0
+      ;;
+  esac
+}
+
+main() {
+  trap pw_cleanup EXIT INT TERM HUP
+  tb_load_config
+  local sub=${1:-}
+  case $sub in
+    refresh) pw_refresh_catalog ;;
+    poll) cmd_poll ;;
+    -h|--help|"")
+      printf 'Uso: %s <refresh|poll>\n' "$PW_PROG"
+      ;;
+    *)
+      printf '%s: subcomando desconocido: %s\n' "$PW_PROG" "$sub" >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

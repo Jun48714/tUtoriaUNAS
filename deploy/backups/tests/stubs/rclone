@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# rclone falso para pruebas: simula errores de OAuth (invalid_grant/401) o de red
+# sin contacto real con Google Drive. Modo en TB_TEST_RCLONE_MODE (auth|network|ok-about).
+set -u
+log=${TB_TEST_RCLONE_LOG:-/dev/null}
+printf 'rclone %s\n' "$*" >> "$log" 2>/dev/null || true
+case ${TB_TEST_RCLONE_MODE:-auth} in
+  auth)
+    printf '2026/12/18 09:00:00 ERROR : : error listing: could not list: googleapi: Error 400: Token has been expired or revoked., invalid_grant\n' >&2
+    exit 1
+    ;;
+  network)
+    printf '2026/12/18 09:00:00 ERROR : : error listing: dial tcp: lookup oauth2.googleapis.com: no such host (simulado)\n' >&2
+    exit 1
+    ;;
+  ok-about)
+    printf '{"used":1000,"total":1000000}\n'
+    exit 0
+    ;;
+  *)
+    printf 'rclone(fake): modo desconocido: %s\n' "${TB_TEST_RCLONE_MODE:-}" >&2
+    exit 1
+    ;;
+esac

@@ -1,0 +1,12 @@
+[Unit]
+Description=Tutoría UNAS · respaldo diario (PostgreSQL, volúmenes y código) a restic
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=TUTORIA_BACKUP_CONFIG=%h/.config/tutoria-backup/backup.env
+ExecStart=%h/.local/lib/tutoria-backup/bin/tutoria-backup run
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min

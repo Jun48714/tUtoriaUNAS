@@ -1,6 +1,6 @@
 # Contexto compartido — Tutoría UNAS
 
-Actualizado: **20 de noviembre de 2026** (sección 21). Este archivo conserva el traspaso de trabajo
+Actualizado: **18 de diciembre de 2026** (sección 37). Este archivo conserva el traspaso de trabajo
 solicitado por el usuario para Claude, Codex y otras IA. Las cifras son una fotografía
 de esa fecha; una sesión posterior debe verificar los cambios antes de repetirlas como actuales.
 
@@ -1034,3 +1034,46 @@ actividades por tutor y 5 por tutor coordinador; admin sin limitación; al final
 - Verificado: backend (Release) con la prueba ampliada (plan con la del tutor, visibilidad, 3/5, admin sin límite,
   editar sin bloqueo), frontend 354/354, tsc, ESLint y Prettier; en el navegador local DOC-0421 programó una con sus
   tutorados y apareció en su cronograma de escuela y en el documento; luego se eliminó.
+
+
+## 37. Respaldos automáticos del SGT hacia Google Drive — 18-12-2026 (IMPLEMENTADO Y VERIFICADO EN PRODUCCIÓN)
+
+> **Estado: ACTIVO Y VERIFICADO en `cert-qr` (`192.168.10.122`).** Primer respaldo real OK (`c94d7497` local / `dc618972` en Drive), `check --read-data` completo OK, `tutoria-restore-test` desde Drive OK (`RTO 91,23 s`, `37` tablas / `62 079` filas exactas, API `/health/ready` 200 `Healthy`), `e2e-gdrive.sh` en `testing/` OK, `run-tests.sh` 10/10 + `shellcheck` en verde, timers `systemd --user` habilitados (18:00 America/Lima), y proyección a 36 meses en `deploy/backups/docs/storage-projection.md`.
+> **Pendiente por dependencia externa:** habilitar Google Apps Script API en `https://script.google.com/home/usersettings` (o pegar manualmente `deploy/backups/monitor/Code.gs` y `appsscript.json` en `script.google.com` con `drive.tutoria@unas.edu.pe`, ejecutar `setup()` y `testAlert()`), guardar la frase de custodia fuera del PC, y que TI otorgue permiso GCP en `tutoria-backups` (`psychic-heading-518113-t9`) + ajuste opcional de cuota a 30 GB. **Sin commit ni push a GitHub.**
+
+- **Correcciones aplicadas respecto al traspaso anterior (18-12-2026):**
+  - `deploy/backups/bin/tutoria-backup`: corregido logging de señales en `tb_on_exit` (`exec 4>&2` / `exec 2>&4`), añadido `--group-by host` en `tb_forget` (indispensable para que `restic forget` agrupe snapshots aunque cambie `staging.XXXXXX`), y `tb_backup_local` ejecuta `restic backup .` dentro de `$TB_STAGING` para que `manifest.json` y `payload/` queden en la raíz del snapshot.
+  - `deploy/backups/bin/tutoria-restore-test`: corregido SQL `xpath` en `compute_counts()`, normalización de snapshots previos anidados en `staging.*`, creación temprana de la red Docker `--internal` para `db` (`--network-alias db`) y sondeo interno de `/health/ready` contra `http://api:8080/health/ready` con `wget` desde el contenedor `postgres:17-alpine` (ya que Docker 29 rootless ignora `-p` sobre redes `--internal`).
+  - `deploy/backups/monitor/Code.gs`: añadido soporte de `QUOTA_LIMIT_OVERRIDE_BYTES` y `DriveApp.getStorageLimit()` ante la discrepancia `15 GB` web vs `100 TiB` de `rclone about`.
+  - `.gitignore`: añadidas negaciones explícitas para versionar `deploy/backups/**` pese a `backups/`, `**/bin/` y `*.tar.gz`.
+  - Completados `deploy/backups/docs/storage-projection.md`, `deploy/backups/tests/README.md`, `deploy/backups/tests/e2e-gdrive.sh` y `deploy/backups/monitor/README.md`.
+  - Higiene: eliminada `.tmp/` local (incluido el `rclone.conf` temporal) y los temporales de sesión en `/tmp/` de la VM (conservado `/tmp/tutoria-caddy-root.crt`).
+- **Verificación real en `cert-qr` (18-12-2026):**
+  - `tests/run-tests.sh` (`REQUIRE_SHELLCHECK=1` en WSL): **10/10 PASS, 0 FAIL, 0 SKIP** (`shellcheck 0.10.0` limpio en 10 archivos).
+  - `install.sh` en VM: instalado en `~/.local/lib/tutoria-backup`, repos existentes conservados y 3 timers habilitados (`tutoria-backup.timer` 23:00 UTC = 18:00 America/Lima, `tutoria-backup-sync.timer` `:15` horario, `tutoria-restore-test.timer` lun 00:30 UTC = dom 19:30 America/Lima).
+  - `tutoria-backup run`: exit 0 (`172 s`), snapshot local `c94d7497` y remoto `dc618972`, `status.json` publicado en `gdrive:UNAS-TUTORIA-BACKUPS/production/reports/status.json`.
+  - `tutoria-backup check --read-data`: exit 0 (local `1,56 s`, remoto `100,56 s`); `prune --dry-run`: exit 0.
+  - `tutoria-restore-test`: exit 0, `RTO 91,23 s`, `sha_ok: true`, `counts_match: true` (`37` tablas / `62 079` filas), `/health/ready` HTTP `200` (`Healthy`), `restore-status.json` publicado en Drive, limpieza verificada (`NONE` contenedores/redes sobrantes).
+  - `tests/e2e-gdrive.sh`: exit 0 contra `UNAS-TUTORIA-BACKUPS/testing/` con limpieza automática.
+  - SGT producción: `docker compose ps` todos sanos (`api`, `web`, `db`, `proxy`, `backup`) y `https://tutoria.unas.edu.pe/health` → `200 Healthy`.
+- **Mediciones reales y proyección (ver `deploy/backups/docs/storage-projection.md`):**
+  - Base `63,68 MB` (`60,73 MiB`), `pg_dump -Fc -Z0` `48,64 MB`, payload sin comprimir `53,84 MB`, **1 snapshot en `restic` = `9,12 MB` (`8,70 MiB`, ratio `5,90×`)**, repo remoto en Drive `9 128 072 B`.
+  - A 36 meses (14d/8w/12m + papelera 30d + 30 % margen): `~0,15 GiB` (2 %/mes), `~0,44 GiB` (5 %/mes; cota sin dedupe `2,72 GiB`), `~2,34 GiB` (10 %/mes; cota sin dedupe `14,52 GiB`). Recomendación a TI: **30 GB** en `drive.tutoria@unas.edu.pe`.
+- **Apps Script (`clasp`):** autenticado como `drive.tutoria@unas.edu.pe`, pero `clasp create` informó que falta habilitar la API en `https://script.google.com/home/usersettings`. Despliegue manual/final documentado en `deploy/backups/monitor/README.md`.
+
+## 38. Panel administrativo de respaldos y restauración de BD (`/coordinacion/respaldos`) — 18-12-2026 (DESPLEGADO Y VERIFICADO)
+
+> **Estado: ACTIVO Y VERIFICADO EN `cert-qr` (`https://tutoria.unas.edu.pe`).** Solo accesible para `coordinacion` con `adminInstitucional = true`. **Sin commit ni push a GitHub.**
+
+- **Arquitectura segura sin secretos en contenedores (`requests` / `state` vía `systemd --user` `.path`):**
+  - `deploy/backups/bin/tutoria-backup-panel-worker`: subcomandos `refresh` y `poll`. Genera `state/catalog.json` (lista de snapshots en Drive, horario `18:00 America/Lima`, estimación por fase basada en mediciones reales: `~57 s` desde copia local, `~89 s` desde Google Drive) y ejecuta `refresh | backup | restore` actualizando en tiempo real `state/job.json` en 5 fases (`safety_backup` → `download` → `verify` → `restore` → `counts`). Antes de restaurar crea un dump preventivo local (`~/tutoria/backups/pre_restore_*.dump`) y revierte automáticamente si `pg_restore` falla.
+  - `deploy/backups/systemd/tutoria-backup-panel.path` + `.service`: vigila `%h/tutoria-backup-panel/requests/command.json`. `install.sh` asigna `chown 1654:1654 /panel/requests` mediante `postgres:17-alpine` (sin abrir socket Docker ni exponer `rclone.conf`/`restic-password` al contenedor).
+  - Hooks en `deploy/backups/bin/tutoria-backup`: llama a `tutoria-backup-panel-worker refresh` tras completar `run`, `sync` o `prune`.
+- **Backend (.NET 10):** `RespaldosController` (`GET /api/respaldos/estado`, `POST /api/respaldos/actualizar`, `POST /api/respaldos/respaldar`, `POST /api/respaldos/restaurar`), `RespaldosService` + `IRespaldosRepositorio` (`RespaldosOptions.PanelDir = "/backup-panel"`). Valida `AdminInstitucional` (403), palabra `"RESTAURAR"` (400), contraseña actual del administrador (401), conflicto si hay tarea activa (409), audita `"restaurar-bd"` y tolera caídas momentáneas de PostgreSQL durante el `pg_restore`.
+- **Frontend (React + Vite):** `frontend/src/pages/coordinacion/CoordBackups.tsx` (`/coordinacion/respaldos`), `frontend/src/services/apiRespaldos.ts`, `frontend/src/styles/coord-backups.css`, enlazado en `navegacion.ts` (oculto para coordinadores de escuela sin `adminInstitucional`), `portalPages.ts` y `AppRoutes.tsx` (`<SoloAdminInstitucional>`). Incluye: resumen diario 18:00, desglose exacto por etapa, restauración rápida del último snapshot, filtro por fecha (`input[type=date]`) sobre todo el historial en Drive, modal `Sheet` con confirmación `"RESTAURAR"` + contraseña y barra de progreso en vivo de 5 etapas con cuenta regresiva.
+- **Verificación real (18-12-2026):**
+  - Backend: `RespaldosTests` **6/6 PASS**; suite completa `TutoriaUNAS.Api.Tests` **122 PASS, 0 FAIL, 75 SKIP** (`PostgresFact`).
+  - Frontend: `pnpm run build` ✓, `pnpm run lint` (`--max-warnings 0`) ✓, `pnpm run test` **66/66 archivos, 358/358 pruebas PASS** (incluye `CoordBackups.test.tsx` 4/4 y `navegacion.test.ts` 3/3), `pnpm run format:check` ✓.
+  - Producción (`tutoria-vm`): `install.sh --no-download` ✓ (`tutoria-backup-panel.path` `active (waiting)`), `docker compose up -d --build api web` ✓ (conservando `127.0.0.1:8443:8443` y `backup` original), `docker compose ps` todos sanos, `/health` `Healthy`, `/api/respaldos/estado` sin token → `401`, y prueba IPC no destructiva desde dentro de `tutoria-api-1` (`smoke-ipc-03`, `action: "refresh"`): transición observada `running -> succeeded` en `10 s`. **No se ejecutó restauración real sobre la BD productiva.**
+
+

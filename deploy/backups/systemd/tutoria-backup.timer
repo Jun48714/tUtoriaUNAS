@@ -1,0 +1,11 @@
+[Unit]
+Description=Tutoría UNAS · respaldo diario a las 18:00 (America/Lima)
+
+[Timer]
+OnCalendar=*-*-* 18:00:00 America/Lima
+Persistent=true
+AccuracySec=1min
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target

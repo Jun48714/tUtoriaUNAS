@@ -28,6 +28,7 @@ public sealed partial class PlantillaCorreoTests
             // Todo cid: del HTML tiene su imagen incrustada.
             Assert.All(Cid().Matches(html.Html).Select(m => m.Groups[1].Value).Distinct(), id => Assert.Contains(html.Recursos, r => r.Id == id));
             Assert.Contains($"alt=\"{System.Net.WebUtility.HtmlEncode(PlantillaCorreo.Tipos[tipo])}\"", html.Html);
+            Assert.Contains("Desarrollado por Bach. Junior Edinson Matias Bardales · FIIS", html.Html);
         }
     }
 
