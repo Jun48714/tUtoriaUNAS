@@ -8,6 +8,7 @@ import { Badge } from '../../components/ui/StatusBadge';
 import { verificarConstanciaPublica } from '../../services/apiConstancias';
 import type { VerificacionConstancia } from '../../types/constancias';
 import { formatFecha } from '../../utils/fechas';
+import '../../styles/ui.css';
 import '../../styles/constancias.css';
 
 interface EstadoConsulta {

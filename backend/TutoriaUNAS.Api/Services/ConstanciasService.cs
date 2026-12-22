@@ -541,7 +541,7 @@ public sealed class ConstanciasService(TutoriaDbContext db, ITutoriaContext cont
             tieneSesiones,
             tieneSesiones ? "cumplido" : "pendiente",
             tieneSesiones
-                ? $"{totalSesiones} sesión{(totalSesiones == 1 ? "" : "es")} confirmada{(totalSesiones == 1 ? "" : "s")} ({individuales} ind. · {grupales} grup. · {atendidos} atendido{(atendidos == 1 ? "" : "s")})."
+                ? $"{totalSesiones} sesi{(totalSesiones == 1 ? "ón" : "ones")} confirmada{(totalSesiones == 1 ? "" : "s")} ({individuales} ind. · {grupales} grup. · {atendidos} atendido{(atendidos == 1 ? "" : "s")})."
                 : "Falta finalizar al menos una sesión y confirmar su asistencia.",
             esPropio && !tieneSesiones ? "/tutor/sesiones" : null);
 

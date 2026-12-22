@@ -105,7 +105,7 @@ function construirRequisitosDemo(params: {
     cumplido: tieneSesiones,
     estado: tieneSesiones ? 'cumplido' : 'pendiente',
     detalle: tieneSesiones
-      ? `${totalSesiones} sesión${totalSesiones === 1 ? '' : 'es'} confirmada${totalSesiones === 1 ? '' : 's'} (${params.individuales} ind. · ${params.grupales} grup. · ${params.atendidos} atendido${params.atendidos === 1 ? '' : 's'}).`
+      ? `${totalSesiones} sesi${totalSesiones === 1 ? 'ón' : 'ones'} confirmada${totalSesiones === 1 ? '' : 's'} (${params.individuales} ind. · ${params.grupales} grup. · ${params.atendidos} atendido${params.atendidos === 1 ? '' : 's'}).`
       : 'Falta finalizar al menos una sesión y confirmar su asistencia.',
     accionRuta: params.esPropio && !tieneSesiones ? '/tutor/sesiones' : null,
   };

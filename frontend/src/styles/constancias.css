@@ -722,7 +722,8 @@
 }
 
 @media print {
-  @page {
+  /* Con nombre: un @page global de otra hoja de estilos cambiaría los márgenes de la constancia. */
+  @page constancia {
     size: A4 portrait;
     margin: 0;
   }
@@ -743,6 +744,7 @@
   }
 
   .const-impresion {
+    page: constancia;
     display: block;
   }
 

@@ -556,7 +556,8 @@
 }
 
 @media print {
-  @page {
+  /* Con nombre: esta hoja se carga con el aviso del portal y no debe afectar a otros documentos. */
+  @page plan-accion {
     size: A4;
     margin: 2.54cm;
   }
@@ -577,6 +578,7 @@
   }
 
   .pat-impresion {
+    page: plan-accion;
     display: block;
   }
 
