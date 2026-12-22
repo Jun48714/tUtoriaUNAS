@@ -25,4 +25,13 @@ describe('Plan de acción tutorial en el menú', () => {
       admin.filter((ruta) => ruta !== 'plan-accion' && ruta !== 'respaldos'),
     );
   });
+
+  it('constancias figura para tutores y coordinación, pero no para estudiantes', () => {
+    expect(rutas(gruposNavegacion({ role: 'tutor' }))).toContain('constancias');
+    expect(rutas(gruposNavegacion({ role: 'coordinacion' }))).toContain('constancias');
+    expect(rutas(gruposNavegacion({ role: 'coordinacion', adminInstitucional: true }))).toContain(
+      'constancias',
+    );
+    expect(rutas(gruposNavegacion({ role: 'estudiante' }))).not.toContain('constancias');
+  });
 });

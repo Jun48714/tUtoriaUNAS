@@ -35,6 +35,8 @@ public sealed class TutoriaDbContext(DbContextOptions<TutoriaDbContext> options)
     public DbSet<CalendarioDocenteEntity> CalendarioDocente => Set<CalendarioDocenteEntity>();
     public DbSet<PlanAccionTutorialEntity> PlanesAccionTutorial => Set<PlanAccionTutorialEntity>();
     public DbSet<AportePlanTutorEntity> AportesPlanTutor => Set<AportePlanTutorEntity>();
+    public DbSet<PlantillaConstanciaEntity> PlantillasConstancia => Set<PlantillaConstanciaEntity>();
+    public DbSet<ConstanciaTutoriaEntity> ConstanciasTutoria => Set<ConstanciaTutoriaEntity>();
     public DbSet<SeguimientoDerivacionEntity> Seguimientos => Set<SeguimientoDerivacionEntity>();
     public DbSet<InscripcionCampanaEntity> Inscripciones => Set<InscripcionCampanaEntity>();
     public DbSet<ConfiguracionPeriodoEntity> ConfiguracionPeriodos => Set<ConfiguracionPeriodoEntity>();
@@ -119,6 +121,14 @@ public sealed class TutoriaDbContext(DbContextOptions<TutoriaDbContext> options)
         model.Entity<PlanAccionTutorialEntity>().ToTable("PlanesAccionTutorial").HasKey(e => new { e.EscuelaId, e.Anio });
         model.Entity<AportePlanTutorEntity>().ToTable("AportesPlanTutor").HasKey(e => new { e.TutorId, e.Anio });
         model.Entity<AportePlanTutorEntity>().HasOne<PersonaEntity>().WithMany().HasForeignKey(e => e.TutorId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<PlantillaConstanciaEntity>().ToTable("PlantillasConstancia").HasKey(e => e.Ambito);
+        model.Entity<ConstanciaTutoriaEntity>().ToTable("ConstanciasTutoria").HasKey(e => e.Id);
+        model.Entity<ConstanciaTutoriaEntity>().HasIndex(e => e.CodigoVerificacion).IsUnique();
+        model.Entity<ConstanciaTutoriaEntity>().HasIndex(e => e.NumeroConstancia).IsUnique();
+        model.Entity<ConstanciaTutoriaEntity>().HasIndex(e => new { e.EscuelaId, e.Anio, e.Correlativo }).IsUnique();
+        model.Entity<ConstanciaTutoriaEntity>().HasIndex(e => new { e.TutorId, e.SemestreId }).IsUnique().HasFilter("\"Estado\" = 'vigente'");
+        model.Entity<ConstanciaTutoriaEntity>().HasOne<PersonaEntity>().WithMany().HasForeignKey(e => e.TutorId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<ConstanciaTutoriaEntity>().HasOne<InstrumentoEntity>().WithMany().HasForeignKey(e => e.InformeId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<SeguimientoDerivacionEntity>().ToTable("Seguimientos").HasKey(e => e.Id);
         model.Entity<SeguimientoDerivacionEntity>().HasOne<InstrumentoEntity>().WithMany().HasForeignKey(e => e.InstrumentoId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<SeguimientoDerivacionEntity>().HasIndex(e => e.InstrumentoId).IsUnique();

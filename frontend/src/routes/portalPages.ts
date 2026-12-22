@@ -23,6 +23,9 @@ export const PreferencesPage = precargable(() =>
 export const PlanAccionPage = precargable(() =>
   import('../pages/comun/PlanAccionPage').then((m) => ({ default: m.PlanAccionPage })),
 );
+export const ConstanciasPage = precargable(() =>
+  import('../pages/comun/ConstanciasPage').then((m) => ({ default: m.ConstanciasPage })),
+);
 export const AppLayout = precargable(() =>
   import('../components/layout/AppLayoutConConsultas').then((m) => ({
     default: m.AppLayoutConConsultas,
@@ -201,6 +204,7 @@ const pages: Record<string, Record<string, { preload(): Promise<unknown> }>> = {
     avisos: TutorNotices,
     monitoreo: MonitoreoAvance,
     'plan-accion': PlanAccionPage,
+    constancias: ConstanciasPage,
   },
   coordinacion: {
     ...shared,
@@ -212,6 +216,7 @@ const pages: Record<string, Record<string, { preload(): Promise<unknown> }>> = {
     plan: CoordPlan,
     'plan-accion': PlanAccionPage,
     revisiones: CoordReviews,
+    constancias: ConstanciasPage,
     reportes: CoordReports,
     exportar: CoordExports,
     sesiones: CoordSessions,

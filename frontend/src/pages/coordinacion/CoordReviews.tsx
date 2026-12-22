@@ -322,9 +322,14 @@ export function CoordReviews() {
         title="Revisar informes"
         description="Formatos 01 y 02"
         actions={
-          <Link className="btn btn-falcon-default" to="/coordinacion/plan">
-            Preparar informe de escuela
-          </Link>
+          <div className="portal-button-group">
+            <Link className="btn btn-falcon-default" to="/coordinacion/constancias">
+              Constancias
+            </Link>
+            <Link className="btn btn-falcon-default" to="/coordinacion/plan">
+              Preparar informe de escuela
+            </Link>
+          </div>
         }
       />
 
@@ -453,7 +458,12 @@ export function CoordReviews() {
                 tone={avisoInterno.error ? 'riesgo' : 'ok'}
                 title={avisoInterno.error ? 'No se pudo revisar' : 'Revisión guardada'}
               >
-                {avisoInterno.texto}
+                <p>{avisoInterno.texto}</p>
+                {!avisoInterno.error && informeActual.formato === 'F02' && (
+                  <Link className="btn btn-falcon-default btn-sm" to="/coordinacion/constancias">
+                    Ir a Constancias
+                  </Link>
+                )}
               </Alert>
             )}
             {API_MODE && propuesta.isFetching && <p role="status">Preparando vista del informe…</p>}

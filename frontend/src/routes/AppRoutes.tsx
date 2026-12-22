@@ -13,6 +13,7 @@ import {
   ProfilePage,
   PreferencesPage,
   PlanAccionPage,
+  ConstanciasPage,
   StudentDashboard,
   StudentSessions,
   StudentTutor,
@@ -69,6 +70,11 @@ const RecoveryPage = lazy(() =>
 );
 const AccountSetupPage = lazy(() =>
   import('../pages/auth/AccountSetupPage').then((m) => ({ default: m.AccountSetupPage })),
+);
+const VerificarConstanciaPage = lazy(() =>
+  import('../pages/auth/VerificarConstanciaPage').then((m) => ({
+    default: m.VerificarConstanciaPage,
+  })),
 );
 const UnauthorizedPage = lazy(() =>
   import('../pages/auth/UnauthorizedPage').then((m) => ({ default: m.UnauthorizedPage })),
@@ -142,6 +148,7 @@ export function AppRoutes() {
             <Route path="/tutor/reportes" element={<TutorReports />} />
             <Route path="/tutor/avisos" element={<TutorNotices />} />
             <Route path="/tutor/plan-accion" element={<PlanAccionPage />} />
+            <Route path="/tutor/constancias" element={<ConstanciasPage />} />
             <Route
               path="/tutor/monitoreo"
               element={
@@ -198,6 +205,7 @@ export function AppRoutes() {
             <Route path="/coordinacion/plan" element={<CoordPlan />} />
             <Route path="/coordinacion/plan-accion" element={<PlanAccionPage />} />
             <Route path="/coordinacion/revisiones" element={<CoordReviews />} />
+            <Route path="/coordinacion/constancias" element={<ConstanciasPage />} />
             <Route path="/coordinacion/reportes" element={<CoordReports />} />
             <Route path="/coordinacion/exportar" element={<CoordExports />} />
             <Route
@@ -224,6 +232,8 @@ export function AppRoutes() {
           </Route>
         </Route>
 
+        <Route path="/verificar-constancia" element={<VerificarConstanciaPage />} />
+        <Route path="/verificar-constancia/:codigo" element={<VerificarConstanciaPage />} />
         <Route path="/no-autorizado" element={<UnauthorizedPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

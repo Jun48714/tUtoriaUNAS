@@ -160,6 +160,7 @@ export const navigation: Record<Role, NavigationGroup[]> = {
       items: [
         { path: 'reportes', label: 'Reportes', icon: ChartNoAxesCombined },
         { path: 'plan-accion', label: 'Plan de acción tutorial', icon: ClipboardCheck },
+        { path: 'constancias', label: 'Constancias', icon: Award },
       ],
     },
     {
@@ -190,6 +191,7 @@ export const navigation: Record<Role, NavigationGroup[]> = {
           icon: ListChecks,
           counter: 'observados',
         },
+        { path: 'constancias', label: 'Constancias', icon: Award },
       ],
     },
     {

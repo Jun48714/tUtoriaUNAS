@@ -21,6 +21,7 @@ public static class ServiciosDeTutoria
         services.AddScoped<IGestionSistemaService, GestionSistemaService>();
         services.AddScoped<IMonitoreoService, MonitoreoService>();
         services.AddScoped<IPlanAccionService, PlanAccionService>();
+        services.AddScoped<IConstanciasService, ConstanciasService>();
         services.AddScoped<ICalendarioService, CalendarioService>();
         services.AddSingleton<ImportacionesPendientes>();
         services.AddScoped<IImportadorPadronService, ImportadorPadronService>();
