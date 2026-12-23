@@ -136,7 +136,7 @@ export function StudentHealth() {
           <i className="fa-solid fa-chevron-down health-page__chevron" aria-hidden="true" />
         </summary>
         <div className="health-page__sis-detail">
-          Afiliación de demostración. Pendiente de validar con el padrón institucional.
+          Pendiente de validar con el padrón institucional.
         </div>
       </details>
 
@@ -344,10 +344,7 @@ export function StudentHealth() {
           para tus estudios. Los diagnósticos, exámenes y recetas permanecen en el servicio de
           salud.
         </p>
-        <p>
-          Fuentes: Servicio de Medicina y Enfermería y Área de Servicio Social. Datos ficticios de
-          demostración.
-        </p>
+        <p>Fuentes: Servicio de Medicina y Enfermería y Área de Servicio Social.</p>
       </details>
 
       {campana && (

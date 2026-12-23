@@ -1943,7 +1943,7 @@
             ]
           }
         ],
-        "proposito": "Registra a quién atendiste y el tipo de tutoría. La firma del estudiante se recoge fuera de esta demostración.",
+        "proposito": "Registra a quién atendiste y el tipo de tutoría. La firma del estudiante se recoge fuera del sistema.",
         "obligatorio": true,
         "version": "Anexos 01–12 · Resolución N.º 500-2022-CU-R-UNAS",
         "vigencia": "Responsables y momentos según la guía de llenado proporcionada",
@@ -3710,7 +3710,7 @@
         "estado": "finalizado",
         "inicio": "2026-09-07",
         "fin": "2026-10-01",
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       },
       {
         "id": "BEN-2023010457",
@@ -3719,7 +3719,7 @@
         "estado": "finalizado",
         "inicio": "2026-09-07",
         "fin": "2026-10-01",
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       },
       {
         "id": "BEN-2023010458",
@@ -3728,7 +3728,7 @@
         "estado": "activo",
         "inicio": "2026-09-07",
         "fin": null,
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       },
       {
         "id": "BEN-2023010459",
@@ -3737,7 +3737,7 @@
         "estado": "activo",
         "inicio": "2026-09-07",
         "fin": null,
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       },
       {
         "id": "BEN-2026010012",
@@ -3746,7 +3746,7 @@
         "estado": "en-evaluacion",
         "inicio": "2026-09-07",
         "fin": null,
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       },
       {
         "id": "BEN-2026010013",
@@ -3755,7 +3755,7 @@
         "estado": "en-evaluacion",
         "inicio": "2026-09-07",
         "fin": null,
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       },
       {
         "id": "BEN-2023010480",
@@ -3764,7 +3764,7 @@
         "estado": "activo",
         "inicio": "2026-09-07",
         "fin": null,
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       },
       {
         "id": "BEN-2023010482",
@@ -3773,7 +3773,7 @@
         "estado": "activo",
         "inicio": "2026-09-07",
         "fin": null,
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       },
       {
         "id": "BEN-2023010511",
@@ -3782,7 +3782,7 @@
         "estado": "activo",
         "inicio": "2026-09-07",
         "fin": null,
-        "fuente": "Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)"
+        "fuente": "Área de Servicio Social · concesión del semestre 2026-II"
       }
     ],
     "apoyosComunicables": [

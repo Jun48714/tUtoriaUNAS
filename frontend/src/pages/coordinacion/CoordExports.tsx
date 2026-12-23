@@ -235,7 +235,7 @@ export function CoordExports() {
         }
       />
 
-      {vista === 'muestras' && (
+      {!API_MODE && vista === 'muestras' && (
         <Alert tone="info" title="Datos ficticios">
           Cada formato está llenado con personas y respuestas inventadas para revisar el diseño. Las
           hojas exportadas llevan la marca «Muestra con datos ficticios».
@@ -371,7 +371,7 @@ export function CoordExports() {
                               </small>
                             </span>
                             <span className="compact-list__end">
-                              {documento.muestra ? (
+                              {!API_MODE && documento.muestra ? (
                                 <Badge tone="dorado">Ficticio</Badge>
                               ) : (
                                 <StatusBadge estado={documento.estado} contexto="formulario" />

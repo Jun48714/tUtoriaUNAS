@@ -622,7 +622,7 @@ export const definicionesFormato: DefinicionFormato[] = [
         ]),
       ]),
     ],
-    'Registra a quién atendiste y el tipo de tutoría. La firma del estudiante se recoge fuera de esta demostración.',
+    'Registra a quién atendiste y el tipo de tutoría. La firma del estudiante se recoge fuera del sistema.',
   ),
   definicion(
     'F07',

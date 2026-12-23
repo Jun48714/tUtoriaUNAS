@@ -157,7 +157,6 @@ export function Topbar({ menuOpen, menuExpanded, onToggleMenu, scopeHostRef }: T
             id: 'agenda',
             titulo: 'Agenda de tutoría',
             detalle: `${portal.contadores.sesiones} sesiones en el periodo. Consulta horarios y asistencia.`,
-            fecha: '2026-10-14T08:00:00',
             leida: false,
             destino: `/${user.role}/sesiones`,
           },
@@ -165,7 +164,6 @@ export function Topbar({ menuOpen, menuExpanded, onToggleMenu, scopeHostRef }: T
             id: 'instrumentos',
             titulo: 'Formularios por revisar',
             detalle: `${portal.contadores.observados} registros con observaciones abiertas.`,
-            fecha: '2026-10-14T08:00:00',
             leida: false,
             destino:
               user.role === 'tutor'
@@ -176,7 +174,6 @@ export function Topbar({ menuOpen, menuExpanded, onToggleMenu, scopeHostRef }: T
             id: 'comunicaciones',
             titulo: 'Comunicaciones institucionales',
             detalle: `${sinLeer} avisos sin leer en tu bandeja.`,
-            fecha: '2026-10-14T08:00:00',
             leida: false,
             destino: `/${user.role}/avisos`,
           },
@@ -325,7 +322,9 @@ export function Topbar({ menuOpen, menuExpanded, onToggleMenu, scopeHostRef }: T
                       <span className="list__body">
                         <strong>{aviso.titulo}</strong>
                         <p>{aviso.detalle}</p>
-                        <span className="timeline__date">{formatFechaHora(aviso.fecha)}</span>
+                        {'fecha' in aviso && (
+                          <span className="timeline__date">{formatFechaHora(aviso.fecha)}</span>
+                        )}
                       </span>
                       {!aviso.leida && <span className="dot dot--ok" aria-label="Sin leer" />}
                     </Link>

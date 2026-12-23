@@ -354,7 +354,7 @@ export function TutorTutees() {
       <PageHeading
         eyebrow="Acompañamiento tutorial"
         title="Mis estudiantes"
-        description="La cuenta de demostración no tiene una ficha de docente tutor asociada."
+        description="La cuenta no tiene una ficha de docente tutor asociada."
       />
     );
   }

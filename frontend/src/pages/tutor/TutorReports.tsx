@@ -650,7 +650,7 @@ export function TutorReports() {
           {reglaConteo?.valor} <StatusBadge estado={reglaConteo?.estado ?? 'propuesta'} />
         </p>
         <p>
-          {reglaConteo?.fuente} · Datos ficticios con corte al {formatFecha(HOY_ISO)}.
+          {reglaConteo?.fuente} · Datos con corte al {formatFecha(HOY_ISO)}.
         </p>
       </details>
 
@@ -710,7 +710,7 @@ export function TutorReports() {
               compact
               pagination="auto"
             />
-            <p className="report-note">Datos de demostración · Exportación para el formato 02.</p>
+            <p className="report-note">Exportación para el formato 02.</p>
           </div>
         </Sheet>
       )}

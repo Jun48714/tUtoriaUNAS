@@ -16,7 +16,6 @@ import type { Column } from '../../components/ui/DataTable';
 import { DataTable } from '../../components/ui/DataTable';
 import {
   ArrowLeftRight,
-  BadgeCheck,
   Download,
   Plus,
   Save,
@@ -503,7 +502,7 @@ export function CoordAssignments() {
       />
 
       {aviso && (
-        <Alert tone="ok" title="Cambio guardado en esta prueba">
+        <Alert tone="ok" title="Cambio guardado">
           {aviso} {!API_MODE && 'El registro se conserva solo en esta sesión del navegador.'}
         </Alert>
       )}
@@ -993,10 +992,6 @@ export function CoordAssignments() {
             <Alert tone="info" title="Cómo se calcula la atención">
               El sistema separa estudiantes únicos atendidos, atenciones acumuladas y sesiones
               realizadas. La asignación no cambia el conteo histórico del semestre.
-            </Alert>
-            <Alert tone="ok" title="Datos de prueba">
-              <BadgeCheck aria-hidden="true" /> Las personas, códigos y actas son ficticios y están
-              listos para sustituirse por la consulta a la DIAA y a los decanatos.
             </Alert>
           </div>
         </div>

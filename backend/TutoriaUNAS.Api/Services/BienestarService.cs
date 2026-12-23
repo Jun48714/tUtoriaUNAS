@@ -74,10 +74,10 @@ public sealed partial class BienestarService(TutoriaDbContext db, ITutoriaContex
         var entidad = await Guardada(ct);
         if (entidad is not { Activa: true })
         {
-            TutoriaError.Exigir(entidad?.PruebaJson is not null, "Todavía no hay una API activa ni datos de prueba cargados.", 409);
+            TutoriaError.Exigir(entidad?.PruebaJson is not null, "La API de Bienestar todavía no está activa.", 409);
             // La prueba usa siempre los nombres del portal: configurar los de la API no debe dejarla ilegible.
             var prueba = HistorialBienestar.Interpretar(JsonDatos.Elemento(entidad!.PruebaJson!), Rutas(null), "prueba").Historial;
-            TutoriaError.Exigir(Corresponde(prueba, tipo, valor) == true, "Los datos de prueba no incluyen a ese estudiante.", 404);
+            TutoriaError.Exigir(Corresponde(prueba, tipo, valor) == true, "No hay información guardada de ese estudiante.", 404);
             return prueba;
         }
 

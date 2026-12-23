@@ -60,7 +60,7 @@ export function AccountProfile({ user, portal }: { user: DemoUser; portal: Porta
         title="Mi perfil"
         actions={
           <Badge tone={cuentaDePrueba ? 'dorado' : 'ok'}>
-            {cuentaDePrueba ? 'Cuenta de prueba' : 'Cuenta institucional'}
+            {cuentaDePrueba ? 'Cuenta local' : 'Cuenta institucional'}
           </Badge>
         }
       />
@@ -191,7 +191,7 @@ export function AccountProfile({ user, portal }: { user: DemoUser; portal: Porta
             <dd>
               {cuentaDePrueba
                 ? API_MODE
-                  ? 'Cuenta local de desarrollo'
+                  ? 'Cuenta local'
                   : 'Demostración'
                 : 'Correo institucional verificado'}
             </dd>

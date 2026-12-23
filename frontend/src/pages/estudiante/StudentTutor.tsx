@@ -72,7 +72,7 @@ export function StudentTutor() {
       />
       {enviado && (
         <div role="status">
-          <Alert tone="ok" title="Solicitud registrada en la demostración">
+          <Alert tone="ok" title="Solicitud registrada">
             {API_MODE
               ? 'Tu solicitud está registrada y pendiente de revisión por coordinación.'
               : 'Tu solicitud queda en evaluación en esta sesión. No se envía ninguna solicitud real.'}

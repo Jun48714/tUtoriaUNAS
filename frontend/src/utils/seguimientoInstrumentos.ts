@@ -59,7 +59,7 @@ export function sesionesDesdeInstrumentos(registros: Instrumento[]): Sesion[] {
           })),
           acuerdos: [],
           instrumentoId: r.id,
-          observacion: 'Registro de demostración procedente del formulario de tutoría.',
+          observacion: 'Registro procedente del formulario de tutoría.',
         },
       ];
     });
@@ -112,7 +112,7 @@ export function derivacionesDesdeInstrumentos(registros: Instrumento[]): Derivac
             {
               fecha,
               estado: 'registrada',
-              nota: 'Ficha 12 enviada por el docente tutor (demostración).',
+              nota: 'Ficha 12 enviada por el docente tutor.',
               responsable: r.respuestas.nombreTutor ?? 'Docente tutor',
             },
           ],

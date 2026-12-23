@@ -135,7 +135,7 @@ export function ConexionBienestarSheet({
             checked={activa}
             onChange={(evento) => setActiva(evento.target.checked)}
           />
-          <span>Usar la API en lugar de los datos de prueba</span>
+          <span>Usar la API en lugar de la respuesta guardada</span>
         </label>
 
         <div className="field">
@@ -249,7 +249,7 @@ export function ConexionBienestarSheet({
         </details>
 
         <details className="compact-disclosure">
-          <summary>Datos de prueba</summary>
+          <summary>Respuesta guardada</summary>
           <div className="field">
             <label htmlFor={`${id}-prueba`}>Respuesta de un estudiante (JSON)</label>
             <textarea

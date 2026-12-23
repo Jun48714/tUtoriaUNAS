@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { API_MODE } from '../../services/apiConfig';
 import type { DocumentoFormato } from '../../utils/exportFormatos';
 import { TITULOS_OFICIALES, marcaDe } from '../../utils/exportFormatos';
 
@@ -59,7 +60,9 @@ export function Hoja({ documento, continuacion = false, children }: HojaProps) {
       <div className="fo-cuerpo">{children}</div>
       <footer className="fo-pie">
         <span>Tutoría UNAS · Formato N° {numero}</span>
-        {marca === 'muestra' && <span className="fo-pie__marca">Muestra con datos ficticios</span>}
+        {!API_MODE && marca === 'muestra' && (
+          <span className="fo-pie__marca">Muestra con datos ficticios</span>
+        )}
         {etiqueta && (
           <span className="fo-pie__marca">
             {marca === 'revision' ? 'Pendiente de revisión por coordinación' : etiqueta}

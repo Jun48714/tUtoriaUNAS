@@ -908,7 +908,7 @@ export function TuteeRecord() {
         </Card>
       </TabPanel>
 
-      {ventana === 'sesion' && (
+      {!API_MODE && ventana === 'sesion' && (
         <Sheet
           title="Registrar sesión de tutoría"
           className="sheet--form"
@@ -1024,7 +1024,7 @@ export function TuteeRecord() {
         </Sheet>
       )}
 
-      {ventana === 'derivacion' && (
+      {!API_MODE && ventana === 'derivacion' && (
         <Sheet
           title="Registrar solicitud de apoyo · formato 12"
           className="sheet--form"

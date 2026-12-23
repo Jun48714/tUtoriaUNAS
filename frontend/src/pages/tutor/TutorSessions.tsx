@@ -170,7 +170,7 @@ export function TutorSessions() {
       <PageHeading
         eyebrow="Acompañamiento tutorial"
         title="Sesiones de tutoría"
-        description="La cuenta de demostración no tiene una ficha de docente tutor asociada."
+        description="La cuenta no tiene una ficha de docente tutor asociada."
       />
     );
   }

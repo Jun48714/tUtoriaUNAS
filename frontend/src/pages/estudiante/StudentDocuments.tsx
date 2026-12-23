@@ -278,9 +278,7 @@ export function StudentDocuments() {
         <summary>
           <i className="fa-solid fa-circle-info" aria-hidden="true" /> Acerca de las descargas
         </summary>
-        <p>
-          Las descargas son fichas CSV de demostración. Los archivos oficiales están pendientes.
-        </p>
+        <p>Las descargas son fichas en formato CSV y no reemplazan a los documentos oficiales.</p>
         <p>
           Las constancias requieren firma. Este repositorio excluye notas personales y datos de
           salud.

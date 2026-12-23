@@ -163,7 +163,7 @@ export function GestionCuentas() {
         opciones: [
           { valor: 'verificada', etiqueta: 'Verificada' },
           { valor: 'pendiente', etiqueta: 'Pendiente de verificar' },
-          { valor: 'prueba', etiqueta: 'Cuenta de prueba' },
+          { valor: 'prueba', etiqueta: 'Sin credencial' },
         ],
         valorDe: estadoVerificacion,
       },
@@ -224,7 +224,7 @@ export function GestionCuentas() {
         return (
           <Badge tone={tono}>
             {c.verificada === null
-              ? 'Cuenta de prueba'
+              ? 'Sin credencial'
               : c.verificada
                 ? 'Verificada'
                 : 'Pendiente de verificar'}

@@ -67,7 +67,7 @@ const abrir = () => {
 it('muestra el historial recibido y distingue lo que la API no envió', async () => {
   const consultar = vi.spyOn(api, 'consultarHistorialBienestar').mockResolvedValue(historial);
   abrir();
-  expect(await screen.findByText('Datos de prueba')).toBeTruthy();
+  expect(await screen.findByText('API sin activar')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('DNI (8 dígitos)'), { target: { value: '00000001' } });
   fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
 

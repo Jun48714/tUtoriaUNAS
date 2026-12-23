@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   aIso,
   agruparPorFecha,
@@ -99,5 +99,21 @@ describe('operaciones de calendario', () => {
   it('normaliza el índice del día de la semana', () => {
     expect(diaSemanaCorto(0)).toBe('dom');
     expect(diaSemanaCorto(8)).toBe('lun');
+  });
+});
+
+describe('fecha de hoy del sistema real', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+    vi.resetModules();
+  });
+
+  it('usa la fecha de Lima y no el corte de la demostración', async () => {
+    vi.useFakeTimers({ now: new Date('2027-03-02T03:00:00Z') });
+    vi.stubEnv('VITE_DATA_SOURCE', 'api');
+    vi.resetModules();
+    const { HOY_ISO } = await import('./fechas');
+    expect(HOY_ISO).toBe('2027-03-01');
   });
 });

@@ -155,8 +155,8 @@ function construirModeloVistaPrevia(
         .replace(/\{FACULTAD\}/gi, facultadNombre.toUpperCase())
         .replace(/\{ESCUELA\}/gi, escuelaNombre.toUpperCase()),
       tratamientoDocente: 'el/la Mg.',
-      docenteNombre: elegibleEjemplo?.docenteNombre || 'Docente Tutor de Muestra',
-      docenteCodigo: elegibleEjemplo?.docenteCodigo || 'DOC-0001',
+      docenteNombre: elegibleEjemplo?.docenteNombre || 'Nombre del docente tutor',
+      docenteCodigo: elegibleEjemplo?.docenteCodigo || 'Código del docente',
       semestreId,
       numeroOficio: `OFICIO N.° 000001-${anio}-UNAS/${siglaFac}`,
       actividadesAcreditadas: plantilla.textoActividadesBase,

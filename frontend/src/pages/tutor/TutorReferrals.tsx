@@ -258,7 +258,7 @@ export function TutorReferrals() {
       <PageHeading
         eyebrow="Acompañamiento tutorial"
         title="Solicitudes de apoyo"
-        description="La cuenta de demostración no tiene una ficha de docente tutor asociada."
+        description="La cuenta no tiene una ficha de docente tutor asociada."
       />
     );
   const seleccion = filas.find((fila) => fila.derivacion.id === seleccionId);
@@ -632,7 +632,7 @@ export function TutorReferrals() {
           </div>
         </Sheet>
       )}
-      {nuevaAbierta && (
+      {!API_MODE && nuevaAbierta && (
         <Sheet
           title="Nueva solicitud de apoyo · formato 12"
           description="Ficha de derivación a un área especializada"

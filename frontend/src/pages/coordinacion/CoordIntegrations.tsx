@@ -302,8 +302,8 @@ export function CoordIntegrations() {
           </CardBody>
           <CardFoot>
             <span>
-              Los estados y fechas de esta tabla son ficticios para probar el flujo. No acreditan
-              una entrega ni una autorización institucional.
+              El estado de cada solicitud es referencial: no acredita una entrega ni una
+              autorización institucional.
             </span>
           </CardFoot>
         </Card>

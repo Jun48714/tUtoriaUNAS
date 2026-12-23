@@ -4,6 +4,8 @@
  * de tiempo como ISO completo, tal como exige el formato de entrega de datos.
  */
 
+import { API_MODE } from '../services/apiConfig';
+
 const MESES = [
   'enero',
   'febrero',
@@ -46,10 +48,10 @@ export const DIAS_SEMANA = [
   'Domingo',
 ];
 
-/** Fecha de referencia de la demostración. */
-export const HOY_ISO = '2026-10-14';
+/** Fecha de hoy en Lima al abrir el sistema; la demostración usa un corte fijo. */
+export const HOY_ISO = API_MODE ? fechaActualLima() : '2026-10-14';
 
-/** Fecha operativa; el corte fijo de los datos ficticios no determina el día de hoy. */
+/** Fecha actual de Lima, calculada en cada llamada. */
 export function fechaActualLima(): string {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date());
 }

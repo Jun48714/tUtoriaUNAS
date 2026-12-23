@@ -176,7 +176,7 @@ export const beneficiosSociales: BeneficioSocial[] = estudiantes
       estado,
       inicio: '2026-09-07',
       fin: estado === 'finalizado' ? '2026-10-01' : null,
-      fuente: 'Área de Servicio Social · concesión del semestre 2026-II (dato de demostración)',
+      fuente: 'Área de Servicio Social · concesión del semestre 2026-II',
     };
   })
   .filter((beneficio): beneficio is BeneficioSocial => beneficio !== null);
@@ -214,7 +214,7 @@ export function atencionesTutorialesDe(estudianteId: string) {
     estado: atencion.estado,
     recomendacionAcademica: atencion.recomendacionAcademica,
     vigenciaRecomendacion: atencion.vigenciaRecomendacion,
-    fuente: 'DBU · datos ficticios de demostración',
+    fuente: 'DBU',
     fechaCorte: FECHA_CORTE_ACADEMICA,
   }));
 }

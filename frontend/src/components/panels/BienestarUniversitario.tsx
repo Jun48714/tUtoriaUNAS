@@ -34,7 +34,7 @@ export function BienestarUniversitario() {
         {conexion.error.message}
       </Alert>
     );
-  const { activa, prueba } = conexion.data;
+  const { activa } = conexion.data;
 
   return (
     <div className="stack bienestar">
@@ -45,7 +45,7 @@ export function BienestarUniversitario() {
           actions={
             <>
               <Badge tone={activa ? 'ok' : 'alerta'}>
-                {activa ? 'API activa' : prueba ? 'Datos de prueba' : 'Sin conexión'}
+                {activa ? 'API activa' : 'API sin activar'}
               </Badge>
               <button
                 type="button"

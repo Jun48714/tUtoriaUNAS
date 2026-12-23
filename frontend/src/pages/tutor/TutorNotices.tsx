@@ -194,7 +194,7 @@ export function TutorNotices() {
       <PageHeading
         eyebrow="Cuenta"
         title="Avisos y correos"
-        description="La cuenta de demostración no tiene una ficha de docente tutor asociada."
+        description="La cuenta no tiene una ficha de docente tutor asociada."
       />
     );
   }
@@ -232,7 +232,7 @@ export function TutorNotices() {
 
       {dirigidos.length === 0 && (
         <Alert tone="info" title="No tienes avisos dirigidos a tu cuenta">
-          En esta prueba se muestran avisos de ejemplo de todo el sistema.
+          Se muestran los demás avisos disponibles.
         </Alert>
       )}
 
@@ -344,7 +344,7 @@ export function TutorNotices() {
           />
         </CardBody>
         <CardFoot>
-          <span>Comunicación del sistema de tutoría · demostración</span>
+          <span>Comunicación del sistema de tutoría</span>
           <Link className="tutor-notices__text-button" to="/tutor/instrumentos?estado=pendiente">
             Formularios pendientes <i className="fa-solid fa-arrow-right" aria-hidden="true" />
           </Link>

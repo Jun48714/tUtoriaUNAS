@@ -156,7 +156,7 @@ export function StudentNotices() {
                     <span className="student-notices__message-body">
                       <strong>{mensaje.titulo}</strong>
                       <span>
-                        {mensaje.canal === 'correo' ? 'Correo · Demo' : categoria.titulo}
+                        {mensaje.canal === 'correo' ? 'Correo' : categoria.titulo}
                         <span aria-hidden="true"> · </span>
                         <time dateTime={mensaje.fecha}>{formatFecha(mensaje.fecha)}</time>
                       </span>
@@ -295,19 +295,13 @@ export function StudentNotices() {
             )}
             <div className="ui-row ui-row--wrap">
               <Badge>
-                {abierto.canal === 'correo'
-                  ? 'Correo de demostración'
-                  : categoriaDe(abierto.tipo).titulo}
+                {abierto.canal === 'correo' ? 'Correo' : categoriaDe(abierto.tipo).titulo}
               </Badge>
               <Badge tone="ok">{abierto.leida ? 'Leído' : 'Sin leer'}</Badge>
             </div>
             <p>{abierto.detalle}</p>
             {abierto.aviso && (
-              <p className="student-notices__local-note">
-                Para: {estudiante.correo}
-                <br />
-                Correo simulado.
-              </p>
+              <p className="student-notices__local-note">Para: {estudiante.correo}</p>
             )}
           </div>
         </Sheet>
