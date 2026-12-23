@@ -121,6 +121,27 @@ public sealed class ApiIntegrationTests : IClassFixture<ApiTestFactory>
         }
     }
 
+    [Theory]
+    [InlineData("/api/status", HttpStatusCode.OK)]
+    [InlineData("/health", HttpStatusCode.OK)]
+    [InlineData("/api/access/me", HttpStatusCode.Unauthorized)]
+    [InlineData("/api/no-existe", HttpStatusCode.NotFound)]
+    public async Task ResponsesCarrySecurityHeaders(string path, HttpStatusCode esperado)
+    {
+        using var client = CreateClient("Production");
+        using var response = await client.GetAsync(path);
+        Assert.Equal(esperado, response.StatusCode);
+        VerificarCabecerasDeSeguridad(response);
+    }
+
+    private static void VerificarCabecerasDeSeguridad(HttpResponseMessage response)
+    {
+        Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+        Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+        Assert.Equal("frame-ancestors 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+        Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+    }
+
     [Fact]
     public async Task UnexpectedErrorsReturnProblemDetailsWithoutInternalInformation()
     {
@@ -132,6 +153,7 @@ public sealed class ApiIntegrationTests : IClassFixture<ApiTestFactory>
         using var client = failingFactory.CreateClient();
         using var response = await client.GetAsync("/api/status");
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        VerificarCabecerasDeSeguridad(response);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("internal-test-information", body, StringComparison.Ordinal);

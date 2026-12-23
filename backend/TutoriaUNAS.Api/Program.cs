@@ -31,6 +31,20 @@ builder.Services
 var app = builder.Build();
 if (await ComandosAdministrativos.Ejecutar(app, args, cuentas, accesoLocal)) return;
 
+app.Use((http, next) =>
+{
+    // OnStarting: el manejador de errores limpia las cabeceras; así también salen en las respuestas 500.
+    http.Response.OnStarting(() =>
+    {
+        var cabeceras = http.Response.Headers;
+        cabeceras.XContentTypeOptions = "nosniff";
+        cabeceras.XFrameOptions = "DENY";
+        cabeceras.ContentSecurityPolicy = "frame-ancestors 'none'";
+        cabeceras["Referrer-Policy"] = "no-referrer";
+        return Task.CompletedTask;
+    });
+    return next(http);
+});
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 if (app.Environment.IsDevelopment())
