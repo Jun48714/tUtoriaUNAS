@@ -1,0 +1,30 @@
+.bienestar.stack .card__body {
+  padding-bottom: 22px;
+}
+
+.bienestar-busqueda {
+  align-items: flex-end;
+}
+
+.bienestar-busqueda > .field:first-child {
+  flex: 0 1 160px;
+}
+
+.bienestar h3 {
+  margin: 22px 0 10px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.bienestar-campos {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bienestar-campos legend {
+  margin-bottom: 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}

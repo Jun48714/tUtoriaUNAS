@@ -37,6 +37,7 @@ public sealed class TutoriaDbContext(DbContextOptions<TutoriaDbContext> options)
     public DbSet<AportePlanTutorEntity> AportesPlanTutor => Set<AportePlanTutorEntity>();
     public DbSet<PlantillaConstanciaEntity> PlantillasConstancia => Set<PlantillaConstanciaEntity>();
     public DbSet<ConstanciaTutoriaEntity> ConstanciasTutoria => Set<ConstanciaTutoriaEntity>();
+    public DbSet<ConexionExternaEntity> ConexionesExternas => Set<ConexionExternaEntity>();
     public DbSet<SeguimientoDerivacionEntity> Seguimientos => Set<SeguimientoDerivacionEntity>();
     public DbSet<InscripcionCampanaEntity> Inscripciones => Set<InscripcionCampanaEntity>();
     public DbSet<ConfiguracionPeriodoEntity> ConfiguracionPeriodos => Set<ConfiguracionPeriodoEntity>();
@@ -129,6 +130,7 @@ public sealed class TutoriaDbContext(DbContextOptions<TutoriaDbContext> options)
         model.Entity<ConstanciaTutoriaEntity>().HasIndex(e => new { e.TutorId, e.SemestreId }).IsUnique().HasFilter("\"Estado\" = 'vigente'");
         model.Entity<ConstanciaTutoriaEntity>().HasOne<PersonaEntity>().WithMany().HasForeignKey(e => e.TutorId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<ConstanciaTutoriaEntity>().HasOne<InstrumentoEntity>().WithMany().HasForeignKey(e => e.InformeId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<ConexionExternaEntity>().ToTable("ConexionesExternas").HasKey(e => e.Area);
         model.Entity<SeguimientoDerivacionEntity>().ToTable("Seguimientos").HasKey(e => e.Id);
         model.Entity<SeguimientoDerivacionEntity>().HasOne<InstrumentoEntity>().WithMany().HasForeignKey(e => e.InstrumentoId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<SeguimientoDerivacionEntity>().HasIndex(e => e.InstrumentoId).IsUnique();

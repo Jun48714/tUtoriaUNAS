@@ -28,6 +28,10 @@ public static class ServiciosDeTutoria
         services.AddOptions<RespaldosOptions>().BindConfiguration(RespaldosOptions.SectionName);
         services.AddScoped<IRespaldosRepositorio, RespaldosRepositorio>();
         services.AddScoped<IRespaldosService, RespaldosService>();
+        // Sin registro de solicitudes: la dirección consultada contiene el DNI del estudiante.
+        services.AddHttpClient(BienestarService.ClienteHttp, c => { c.Timeout = TimeSpan.FromSeconds(15); c.MaxResponseContentBufferSize = 2_000_000; })
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddScoped<IBienestarService, BienestarService>();
         return services;
     }
 }

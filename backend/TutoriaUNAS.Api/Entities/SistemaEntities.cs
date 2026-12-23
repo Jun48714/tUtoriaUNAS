@@ -162,3 +162,18 @@ public sealed class ConfiguracionPeriodoEntity
     public bool Cerrado { get; set; }
     public int Version { get; set; } = 1;
 }
+
+/// <summary>Conexión con la API de otra área institucional, configurada desde el portal.</summary>
+public sealed class ConexionExternaEntity
+{
+    public string Area { get; set; } = "";
+    public bool Activa { get; set; }
+    public string Url { get; set; } = "";
+    public string Encabezado { get; set; } = "";
+    public string? ClaveProtegida { get; set; }
+    public string CamposJson { get; set; } = "{}";
+    public string? PruebaJson { get; set; }
+    public DateTimeOffset Actualizado { get; set; }
+    public string ActualizadoPor { get; set; } = "";
+    public int Version { get; set; }
+}
