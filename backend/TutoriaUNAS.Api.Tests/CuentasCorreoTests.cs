@@ -89,6 +89,7 @@ public sealed partial class CuentasFixture : IAsyncLifetime
 public sealed class CuentasCorreoTests(CuentasFixture fixture) : IClassFixture<CuentasFixture>
 {
     private const string Password = "Una frase segura para tutoría 2026!";
+    private static readonly string[] PerfilesDelCorreo = ["estudiante", "tutor"];
     private static string Email(string prefijo) => prefijo + Guid.NewGuid().ToString("N") + "@unas.edu.pe";
     private static async Task<T> Ok<T>(HttpResponseMessage r)
     { Assert.True(r.IsSuccessStatusCode, $"{r.StatusCode}: {await r.Content.ReadAsStringAsync()}"); return (await r.Content.ReadFromJsonAsync<T>())!; }
@@ -320,7 +321,7 @@ public sealed class CuentasCorreoTests(CuentasFixture fixture) : IClassFixture<C
         }
         var reset = await Ok<CodigoEnCaminoDto>(await c.PostAsJsonAsync("/api/auth/codigo", new SolicitarCodigoInput(email, "recuperacion")));
         var validado = await Ok<CodigoValidadoDto>(await c.PostAsJsonAsync("/api/auth/codigo/confirmar", new ConfirmarCodigoInput(reset.RetoId, await fixture.Codigo(email))));
-        Assert.Equal(new[] { "estudiante", "tutor" }, validado.Perfiles!);
+        Assert.Equal(PerfilesDelCorreo, validado.Perfiles!);
         const string nueva = "Clave nueva elegida para el docente 2026!";
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/auth/cuenta/completar", new CompletarCuentaInput(reset.RetoId, validado.Ticket, nueva, nueva))).StatusCode);
         var completada = await Ok<CuentaCompletadaDto>(await c.PostAsJsonAsync("/api/auth/cuenta/completar", new CompletarCuentaInput(reset.RetoId, validado.Ticket, nueva, nueva, "tutor")));

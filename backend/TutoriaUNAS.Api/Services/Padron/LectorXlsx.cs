@@ -38,7 +38,7 @@ public sealed class LectorXlsx : IDisposable
     /// <summary>Nombres de las hojas en el orden del libro.</summary>
     public IReadOnlyList<string> Hojas { get; }
 
-    public LectorXlsx(Stream libro, CancellationToken ct = default, long maxBytesDescomprimidos = MaxBytesDescomprimidos)
+    public LectorXlsx(Stream libro, long maxBytesDescomprimidos = MaxBytesDescomprimidos, CancellationToken ct = default)
     {
         _ct = ct;
         _bytesRestantes = maxBytesDescomprimidos;

@@ -87,7 +87,7 @@ export function TuteeRecord() {
   const navegar = useNavigate();
   function abrirRegistro(tipo: 'sesion' | 'derivacion') {
     if (API_MODE)
-      navegar(
+      void navegar(
         tipo === 'sesion'
           ? `/tutor/sesiones?accion=programar&estudiante=${encodeURIComponent(estudianteId ?? '')}`
           : `/tutor/instrumentos?crear=F12&estudiante=${encodeURIComponent(estudianteId ?? '')}`,

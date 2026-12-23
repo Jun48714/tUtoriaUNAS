@@ -86,7 +86,7 @@ export function AvisoPlanAccion({ activo }: { activo: boolean }) {
             className="btn btn-primary"
             onClick={() => {
               ocultar(visibles);
-              navigate(principal.ruta);
+              void navigate(principal.ruta);
             }}
           >
             {faltanActividades ? 'Programar actividades' : 'Ir al plan'}

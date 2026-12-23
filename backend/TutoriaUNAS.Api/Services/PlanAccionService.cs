@@ -332,7 +332,7 @@ public sealed partial class PlanAccionService(TutoriaDbContext db, ITutoriaConte
     private async Task<PlanAccionDto> Armar(string escuela, int anio, CancellationToken ct)
     {
         var plan = await db.PlanesAccionTutorial.AsNoTracking().SingleOrDefaultAsync(p => p.EscuelaId == escuela && p.Anio == anio, ct);
-        var textos = plan is null ? new Dictionary<string, string>() : JsonDatos.Leer<Dictionary<string, string>>(plan.TextosJson);
+        Dictionary<string, string> textos = plan is null ? [] : JsonDatos.Leer<Dictionary<string, string>>(plan.TextosJson);
         var unidad = UnidadDe(plan, await UnidadBase(escuela, ct));
         var facultad = textos.TryGetValue(PlantillaPlanAccion.Facultad, out var propiaFacultad) && propiaFacultad.Length > 0
             ? propiaFacultad : await NombreFacultad(escuela, ct);

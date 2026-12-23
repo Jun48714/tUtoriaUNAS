@@ -297,7 +297,7 @@ export function CoordBackups() {
 
   const tiemposEnVivo = useMemo(() => {
     if (!tareaActual) return null;
-    const inicioMs = tareaActual.started_at ? Date.parse(tareaActual.started_at) : NaN;
+    const inicioMs = tareaActual.started_at ? Date.parse(tareaActual.started_at) : Number.NaN;
     const transcurrido =
       tareaActual.status === 'running' && Number.isFinite(inicioMs)
         ? Math.max(tareaActual.elapsed_seconds ?? 0, Math.round((ahoraMs - inicioMs) / 1000))

@@ -226,9 +226,10 @@ public sealed class ImportadorPadronService(TutoriaDbContext db, ImportacionesPe
                 Accion = "padron-importar", RecursoId = r.Sha256[..16], Version = 1 });
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            log.LogInformation("Padrón importado: {Alumnos} alumnos, {Docentes} docentes, {Matriculas} matrículas, {Horarios} horarios ({Retirados} "
-                + "retirados) en {Segundos:0.0} s",
-                r.Alumnos, r.Docentes, r.Matriculas, r.Horarios, retirados, cronometro.Elapsed.TotalSeconds);
+            if (log.IsEnabled(LogLevel.Information))
+                log.LogInformation("Padrón importado: {Alumnos} alumnos, {Docentes} docentes, {Matriculas} matrículas, {Horarios} horarios ({Retirados} "
+                    + "retirados) en {Segundos:0.0} s",
+                    r.Alumnos, r.Docentes, r.Matriculas, r.Horarios, retirados, cronometro.Elapsed.TotalSeconds);
             return new ResultadoImportacion(true, r.Alumnos, r.Docentes, r.Matriculas, r.Cursos, r.Horarios, retirados, r.Escuelas,
                 Math.Round(cronometro.Elapsed.TotalSeconds, 1), r.Semestre);
         }

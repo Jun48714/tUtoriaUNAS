@@ -417,7 +417,7 @@ export function ImportarPadron({ onClose, onImportado }: { onClose(): void; onIm
                     <Download aria-hidden="true" /> Descargar lista (CSV)
                   </button>
                 </div>
-                <div className="padron-import__table app-scroll" tabIndex={0}>
+                <div className="padron-import__table app-scroll">
                   <table>
                     <caption className="sr-only">
                       Filas del Excel que no se importan y su motivo

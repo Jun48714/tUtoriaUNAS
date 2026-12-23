@@ -119,7 +119,7 @@ export function TutoringWorkspace() {
   }
   function preparar(codigo: CodigoFormato) {
     if (API_MODE && ['F06', 'F07'].includes(codigo)) {
-      navegar('/tutor/asistencias');
+      void navegar('/tutor/asistencias');
       return;
     }
     const existente = propios.find((r) => r.formato === codigo && ['F02', 'F09'].includes(codigo));

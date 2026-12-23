@@ -385,7 +385,7 @@ export function Topbar({ menuOpen, menuExpanded, onToggleMenu, scopeHostRef }: T
                   type="button"
                   onClick={() => {
                     logout();
-                    navigate('/login', { replace: true });
+                    void navigate('/login', { replace: true });
                   }}
                 >
                   <LogOut aria-hidden="true" /> Cerrar sesión

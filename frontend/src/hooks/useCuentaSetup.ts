@@ -143,7 +143,7 @@ export function useCuentaSetup(modo: ModoCuenta) {
             { identifier: result.identifier, role: result.role, password },
             true,
           );
-          navigate(dashboardPath(user.role), { replace: true });
+          void navigate(dashboardPath(user.role), { replace: true });
         } catch {
           setError(
             'La contraseña quedó guardada, pero no se pudo abrir el portal. Vuelve al inicio de sesión.',

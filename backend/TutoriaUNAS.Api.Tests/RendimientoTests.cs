@@ -78,6 +78,7 @@ public sealed class RendimientoTests(PostgresFixture fixture, ITestOutputHelper 
     public async Task LoginMideTiempoYConsultasConYSinEstado()
     {
         // Una aplicación por modalidad: cada una tiene su propio límite de 30 accesos por minuto.
+        var consultasPorModalidad = new Dictionary<bool, int>();
         foreach (var incluirEstado in new[] { false, true })
         {
             var contador = new ContadorConsultas();
@@ -99,7 +100,10 @@ public sealed class RendimientoTests(PostgresFixture fixture, ITestOutputHelper 
             }
             tiempos.Sort();
             output.WriteLine($"login {(incluirEstado ? "con estado" : "sin estado")}: {consultas} consultas SQL, p50 {tiempos[tiempos.Count / 2]:0.0} ms, p95 {tiempos[(int)(tiempos.Count * 0.95)]:0.0} ms, máx {tiempos[^1]:0.0} ms, {bytes / 1024.0:0.0} KB");
+            consultasPorModalidad[incluirEstado] = consultas;
         }
+        Assert.True(consultasPorModalidad[false] > 0, "El contador no registró las consultas del acceso.");
+        Assert.True(consultasPorModalidad[true] > consultasPorModalidad[false], "El acceso con estado debe incluir las consultas del portal.");
     }
 
     [PostgresFact]

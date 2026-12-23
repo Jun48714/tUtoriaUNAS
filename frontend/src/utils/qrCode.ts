@@ -365,8 +365,9 @@ export function encodeQr(text: string): QrMatrix {
   // Colocación zig-zag de bits de datos
   let bitIdx = 0;
   const totalBits = codewords.length * 8;
-  for (let right = size - 1; right >= 1; right -= 2) {
-    if (right === 6) right = 5;
+  for (let columna = size - 1; columna > 0; columna -= 2) {
+    // La columna 6 es el patrón de sincronización: desde ahí todo se corre un módulo a la izquierda.
+    const right = columna <= 6 ? columna - 1 : columna;
     const upward = ((right + 1) & 2) === 0;
     for (let step = 0; step < size; step++) {
       const r = upward ? size - 1 - step : step;

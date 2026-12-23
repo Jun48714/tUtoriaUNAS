@@ -35,7 +35,8 @@ public sealed class PrecalentamientoApi(IServiceScopeFactory scopes, ILogger<Pre
             })
                 try { await RecorrerEstado(rol, institucional, monitoreo, ct); }
                 catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "No se pudo precalentar el estado de {Rol}.", rol); }
-            logger.LogInformation("API precalentada en {Ms} ms.", reloj.ElapsedMilliseconds);
+            if (logger.IsEnabled(LogLevel.Information))
+                logger.LogInformation("API precalentada en {Ms} ms.", reloj.ElapsedMilliseconds);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

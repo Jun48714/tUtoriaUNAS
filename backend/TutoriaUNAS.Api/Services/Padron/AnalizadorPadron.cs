@@ -117,7 +117,7 @@ public static partial class AnalizadorPadron
     {
         try
         {
-            using var xlsx = new LectorXlsx(libro, ct);
+            using var xlsx = new LectorXlsx(libro, ct: ct);
             var r = new AnalisisPadron();
             var origen = new OrigenPadron { Archivo = archivo, Sha256 = sha256 };
             var alumnos = BuscarHoja(xlsx, "COD SEM");

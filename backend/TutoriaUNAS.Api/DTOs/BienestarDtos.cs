@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TutoriaUNAS.Api.DTOs;
 
 public sealed record CampoBienestarDto(string Id, string Grupo, string Etiqueta, string RutaPorDefecto, string Ruta);
@@ -5,8 +7,8 @@ public sealed record ConexionBienestarDto(bool Activa, string Url, string Encabe
     string? Prueba, DateTimeOffset? Actualizado, int Version);
 
 /// <summary>Una clave vacía conserva la que ya está guardada.</summary>
-public sealed record ConexionBienestarInput(bool Activa, string? Url, string? Encabezado, string? Clave, Dictionary<string, string>? Campos,
-    string? Prueba, int Version);
+public sealed record ConexionBienestarInput([property: JsonRequired] bool Activa, string? Url, string? Encabezado, string? Clave, Dictionary<string, string>? Campos,
+    string? Prueba, [property: JsonRequired] int Version);
 public sealed record ConsultaBienestarInput(string? Tipo, string? Valor);
 public sealed record PruebaBienestarInput(ConexionBienestarInput Conexion, ConsultaBienestarInput Consulta);
 
